@@ -69,7 +69,13 @@ Set-WindowsUpdate off
 Assert ((Get-Blockers) -gt 0) 'reported as blocked'
 Assert ((Get-Start wuauserv) -eq 4 -and (Get-Start UsoSvc) -eq 4) 'services disabled'
 Assert ((Get-Service wuauserv).Status -eq 'Stopped') 'service stopped'
-Assert (-not (Test-Search)) 'Windows Update no longer answers'
+function Show-Services($When) { foreach ($n in 'wuauserv', 'UsoSvc', 'WaaSMedicSvc') { Write-Host "$When $n start=$(Get-Start $n) $((Get-Service $n).Status)" } }
+Show-Services 'before search:'
+$answers = Test-Search
+Show-Services 'after search:'
+Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Service Control Manager'; StartTime = (Get-Date).AddMinutes(-2) } -ErrorAction SilentlyContinue | Select-Object -First 25 | ForEach-Object { Write-Host "  $($_.TimeCreated.ToString('HH:mm:ss')) $($_.Id) $($_.UserId) $($_.Message -replace '\s+', ' ')" }
+Get-Blockers | Out-Null
+Assert (-not $answers) 'Windows Update no longer answers'
 Set-WindowsUpdate on
 Assert ((Get-Blockers) -eq 0) 'no block left'
 Assert (Test-Search) 'Windows Update answers again'
