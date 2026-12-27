@@ -79,7 +79,7 @@ namespace Maj3Clics
             {
                 k.SetValue("DisplayName", Name);
                 k.SetValue("DisplayVersion", typeof(Setup).Assembly.GetName().Version.ToString(3));
-                k.SetValue("Publisher", "Herman");
+                k.SetValue("Publisher", "BinaryRulez");
                 k.SetValue("DisplayIcon", Exe + ",0");
                 k.SetValue("InstallLocation", Folder);
                 k.SetValue("UninstallString", "\"" + Exe + "\" --uninstall");

@@ -43,3 +43,5 @@ Journal : `C:\ProgramData\MAJ-3-Clics\journal.txt`. Désinstallation : Paramètr
 `dotnet build src -c Release` (cible .NET Framework 4.8). `-p:Demo=1` : données fictives.
 
 Tests : `dotnet run --project tests`. Une nouvelle version est publiée automatiquement quand `<Version>` change dans `src/Maj3Clics.csproj` sur `main`.
+
+Licence MIT.

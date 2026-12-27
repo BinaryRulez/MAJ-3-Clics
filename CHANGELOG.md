@@ -5,6 +5,7 @@
 - Installation en une ligne dans PowerShell.
 - MAJ 3 Clics cherche une fois par jour une nouvelle version de lui-même et propose de l'installer. Recherche à la demande et réglage dans le menu de l'icône.
 - L'appli s'ouvre aussi après une installation lancée depuis un compte déjà administrateur.
+- Éditeur affiché par Windows : BinaryRulez. Licence MIT.
 
 ## [3.1.0]
 
