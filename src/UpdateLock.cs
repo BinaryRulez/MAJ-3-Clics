@@ -118,6 +118,9 @@ namespace Maj3Clics
 #endif
         }
 
+        /// <summary>Vrai si le service est désactivé. À vérifier avant d'interroger Windows Update, qui réactiverait le service.</summary>
+        public static bool ServiceOff => Dword(Services[0].Key, "Start") == 4;
+
         /// <summary>Une vérification impossible ne doit pas cacher les autres.</summary>
         static void Look(string what, Action a)
         {
@@ -128,13 +131,14 @@ namespace Maj3Clics
         static IEnumerable<Blocker> FindService(Service s)
         {
             string title = "Service " + s.Title;
-            if (KeyLocked(s.Key)) yield return new Blocker(title, "Réglages verrouillés");
+            bool off = Dword(s.Key, "Start") == 4;
+            if (KeyLocked(s.Key)) yield return new Blocker(title, off ? "Désactivé et verrouillé" : "Réglages verrouillés");
+            else if (off) yield return new Blocker(title, "Désactivé");
             if (!KeyExists(s.Key))
             {
                 if (!s.Optional) yield return new Blocker(title, "Absent de Windows, à réparer par une réinstallation");
                 yield break;
             }
-            if (Dword(s.Key, "Start") == 4) yield return new Blocker(title, "Désactivé");
             if (s.Dll == null) yield break;
             var image = Value(s.Key, "ImagePath") as string ?? "";
             if (image.IndexOf("svchost.exe -k " + s.Group, StringComparison.OrdinalIgnoreCase) < 0) yield return new Blocker(title, "Commande de démarrage modifiée");
@@ -336,7 +340,7 @@ namespace Maj3Clics
             foreach (var t in Tasks.Concat(new[] { MedicTask })) Step(t, () => EnableTask(t, false));
             // Le réparateur d'abord : c'est lui qui remet les autres en route.
             foreach (var s in Services.Where(s => s.Ours).OrderBy(s => s.Name == "WaaSMedicSvc" ? 0 : 1))
-                Step(s.Title, () => { if (KeyExists(s.Key)) { SetStart(s, "disabled"); StopService(s.Name); } });
+                Step(s.Title, () => { if (KeyExists(s.Key)) { SetStart(s, "disabled"); StopService(s.Name); LockKey(s.Key); } });
         }
 
         static void EnableService(Service s)
@@ -474,6 +478,18 @@ namespace Maj3Clics
                     return k != null && k.GetAccessControl(AccessControlSections.Access).GetAccessRules(true, true, typeof(SecurityIdentifier)).Cast<RegistryAccessRule>().Any(r => r.AccessControlType == AccessControlType.Deny);
             }
             catch (Exception ex) when (ex is SecurityException || ex is UnauthorizedAccessException) { return true; }
+        }
+
+        /// <summary>Sans ce verrou, un simple programme administrateur qui interroge Windows Update remet le service en route : Windows change lui-même son démarrage.</summary>
+        static void LockKey(string path)
+        {
+            using (var k = Registry.LocalMachine.OpenSubKey(path, RegistryKeyPermissionCheck.ReadWriteSubTree, RegistryRights.ChangePermissions | RegistryRights.ReadPermissions))
+            {
+                var s = k.GetAccessControl(AccessControlSections.Access);
+                s.AddAccessRule(new RegistryAccessRule(new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null), RegistryRights.SetValue, AccessControlType.Deny));
+                k.SetAccessControl(s);
+                Log.Write("Verrou posé : " + path);
+            }
         }
 
         static void UnlockKey(string path)
