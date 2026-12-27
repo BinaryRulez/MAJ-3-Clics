@@ -34,7 +34,9 @@ namespace Maj3Clics
             request.UserAgent = "MAJ-3-Clics"; request.Timeout = 20000;
             using (var response = request.GetResponse())
             {
-                var latest = ParseVersion(response.Headers["Location"]);
+                var address = response.Headers["Location"] ?? "";
+                if (address.EndsWith("/releases", StringComparison.Ordinal)) return null; // rien n'est publié
+                var latest = ParseVersion(address);
                 if (latest == null) throw new InvalidDataException("Réponse inattendue de GitHub.");
                 Log.Write("MAJ 3 Clics : version " + Current + ", dernière version " + latest);
                 return latest > Current ? latest : null;

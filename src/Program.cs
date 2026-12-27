@@ -6,6 +6,7 @@ using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
+using BinaryRulez;
 using Timer = System.Windows.Forms.Timer;
 
 namespace Maj3Clics
@@ -92,11 +93,9 @@ namespace Maj3Clics
         readonly Timer _daily = new Timer { Interval = 3 * 60 * 1000 };
         readonly EventWaitHandle _show, _quit;
         readonly RegisteredWaitHandle _showWait, _quitWait;
-        readonly ToolStripMenuItem _search, _install, _update;
+        readonly ToolStripMenuItem _search, _install;
         DateTime _last = DateTime.MinValue, _lastUpdate = DateTime.MinValue;
-        /// <summary>Version plus récente de MAJ 3 Clics, trouvée sur GitHub.</summary>
-        Version _newVersion;
-        bool _updating, _balloonIsUpdate;
+        readonly UpdateMenu _updates;
 
         public TrayApp(bool show)
         {
@@ -105,23 +104,28 @@ namespace Maj3Clics
             _window.Elsewhere = () => _updateWindow.Changing;
             var ui = SynchronizationContext.Current;
             var menu = new ContextMenuStrip();
+            _tray = new NotifyIcon { Icon = _small, Text = "MAJ 3 Clics", ContextMenuStrip = menu };
+            _updates = new UpdateMenu(_tray, "MAJ 3 Clics", Updater.Current, FindUpdate, () => true)
+            {
+                Subject = () => " de MAJ 3 Clics",
+                Obstacle = () => _window.Busy || _updateWindow.Changing ? "Attends la fin du travail en cours, puis réessaie." : null,
+                Reason = Engine.Reason,
+                LogError = (what, ex) => Log.Write("Nouvelle version : " + ex),
+            };
             menu.Items.Add("Ouvrir MAJ 3 Clics", null, (s, e) => _window.BringUp()).Font = new Font(menu.Font, FontStyle.Bold);
             menu.Items.Add(_search = new ToolStripMenuItem("Rechercher", null, (s, e) => { _window.BringUp(); _window.StartSearch(); }));
             menu.Items.Add(_install = new ToolStripMenuItem("Tout mettre à jour", null, (s, e) => { _window.BringUp(); _window.StartInstall(); }) { Enabled = false });
             menu.Items.Add("Windows Update…", null, (s, e) => OpenWindowsUpdate());
             menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add(_update = new ToolStripMenuItem("", null, (s, e) => { if (_newVersion == null) CheckUpdate(true); else InstallUpdate(); }));
+            _updates.AddTo(menu.Items);
             var daily = new ToolStripMenuItem("La rechercher chaque jour") { Checked = Updater.Daily, CheckOnClick = true };
             daily.CheckedChanged += (s, e) => Updater.Daily = daily.Checked;
             menu.Items.Add(daily);
             menu.Items.Add("MAJ 3 Clics " + Updater.Current + " sur GitHub", null, (s, e) => MainWindow.Open(Updater.Site));
-            ShowUpdate();
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Quitter", null, (s, e) => Quit(false));
 
-            _tray = new NotifyIcon { Icon = _small, Text = "MAJ 3 Clics", ContextMenuStrip = menu };
             _tray.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) { if (_window.Visible) _window.Hide(); else _window.BringUp(); } };
-            _tray.BalloonTipClicked += (s, e) => { if (_balloonIsUpdate) InstallUpdate(); else _window.BringUp(); };
             _tray.Visible = true;
 
             int ready = 0;
@@ -145,7 +149,7 @@ namespace Maj3Clics
             {
                 _daily.Interval = 30 * 60 * 1000;
                 Updater.CleanUp(Setup.Folder);
-                if (Updater.Daily && !_window.Busy && DateTime.Now - _lastUpdate > TimeSpan.FromHours(24)) CheckUpdate(false);
+                if (Updater.Daily && !_window.Busy && DateTime.Now - _lastUpdate > TimeSpan.FromHours(24)) CheckUpdate();
                 if (!_window.Visible && !_window.Busy && DateTime.Now - _last > TimeSpan.FromHours(24)) { _last = DateTime.Now; _window.StartSearch(); }
             };
             _daily.Start();
@@ -158,52 +162,25 @@ namespace Maj3Clics
 
         void OpenWindowsUpdate() { _window.Hide(); _updateWindow.BringUp(); _updateWindow.Check(); }
 
-        void Notify(string text, bool isUpdate = false) { _balloonIsUpdate = isUpdate; _tray.ShowBalloonTip(6000, "MAJ 3 Clics", text, ToolTipIcon.None); }
+        void Notify(string text) => _updates.Notify("MAJ 3 Clics", text, ToolTipIcon.None, _window.BringUp);
 
         // ---------- Nouvelle version de l'appli elle-même ----------
 
-        void ShowUpdate()
-        {
-            _update.Text = _newVersion == null ? "Rechercher une nouvelle version de MAJ 3 Clics" : "Installer MAJ 3 Clics " + _newVersion;
-            _update.Enabled = !_updating;
-        }
-
-        async void CheckUpdate(bool asked)
+        async void CheckUpdate()
         {
             _lastUpdate = DateTime.Now;
-            try
-            {
-                var found = await Task.Run(() => Updater.Check());
-                bool news = found != null && found != _newVersion;
-                _newVersion = found; ShowUpdate();
-                if (found == null) { if (asked) Notify("Version " + Updater.Current + " : tu as la dernière version."); }
-                else if (asked || news) Notify("La version " + found + " de MAJ 3 Clics est prête. Clique ici pour l'installer.", true);
-            }
-            catch (Exception ex)
-            {
-                Log.Write("Recherche d'une nouvelle version : " + ex);
-                if (asked) Notify("Recherche impossible : " + Engine.Reason(ex));
-            }
+            await _updates.Search(false);
         }
 
-        async void InstallUpdate()
+        AppUpdate FindUpdate()
         {
-            if (_updating || _newVersion == null) return;
-            if (_window.Busy || _updateWindow.Changing) { Notify("Attends la fin du travail en cours, puis réessaie."); return; }
-            _updating = true; ShowUpdate();
-            try
+            var version = Updater.Check();
+            return version == null ? null : new AppUpdate(version, () =>
             {
-                Notify("Téléchargement de la version " + _newVersion + "…");
-                var file = await Task.Run(() => Updater.Download(_newVersion, Setup.Folder));
+                var file = Updater.Download(version, Setup.Folder);
                 if (_window.Installing || _updateWindow.Changing) throw new InvalidOperationException("une installation est en cours.");
                 Updater.Launch(file);
-            }
-            catch (Exception ex)
-            {
-                Log.Write("Nouvelle version : " + ex);
-                Notify("Mise à jour impossible : " + Engine.Reason(ex));
-            }
-            _updating = false; ShowUpdate();
+            });
         }
 
         void Quit(bool silent)
