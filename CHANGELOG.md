@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.4.0]
+
+- Les mises à jour marchent comme dans les autres utilitaires BinaryRulez. Quand il y en a une, un clic sur la notification l'installe.
+- Pas eu le temps de cliquer ? « Installer la mise à jour x.y.z de MAJ 3 Clics » reste dans le menu du clic droit, à côté de « Rechercher une mise à jour de MAJ 3 Clics ».
+- Si la mise à jour a été retirée entre-temps, un message le dit et l'entrée disparaît du menu.
+
 ## [3.3.0]
 
 - Nouvel écran « Windows Update », par clic droit sur l'icône : il montre ce qui bloque Windows Update, réactive tout, ou désactive tout.
