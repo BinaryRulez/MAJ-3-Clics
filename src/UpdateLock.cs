@@ -132,7 +132,7 @@ namespace Maj3Clics
         {
             string title = "Service " + s.Title;
             bool off = Dword(s.Key, "Start") == 4;
-            if (KeyLocked(s.Key)) yield return new Blocker(title, off ? "Désactivé et verrouillé" : "Réglages verrouillés");
+            if (KeyLocked(s.Key) || (s.Dll != null && StripDeny(ServiceSddl(s.Name)) != null)) yield return new Blocker(title, off ? "Désactivé et verrouillé" : "Réglages verrouillés");
             else if (off) yield return new Blocker(title, "Désactivé");
             if (!KeyExists(s.Key))
             {
@@ -145,7 +145,6 @@ namespace Maj3Clics
             var dll = Value(s.Key + @"\Parameters", "ServiceDll") as string ?? "";
             if (!string.Equals(Path.GetFileName(dll), s.Dll, StringComparison.OrdinalIgnoreCase)) yield return new Blocker(title, "Fichier du service modifié");
             if (!string.Equals(Value(s.Key, "ObjectName") as string ?? "LocalSystem", "LocalSystem", StringComparison.OrdinalIgnoreCase)) yield return new Blocker(title, "Compte de démarrage modifié");
-            if (StripDeny(ServiceSddl(s.Name)) != null) yield return new Blocker(title, "Accès au service interdit");
         }
 
         static List<string> MachinePolicies()
@@ -200,6 +199,9 @@ namespace Maj3Clics
             var clean = Regex.Replace(sddl, @"\(D;[^()]*\)", "");
             return clean == sddl ? null : clean;
         }
+
+        /// <summary>Ajoute des interdictions en tête des droits, là où Windows les attend.</summary>
+        public static string AddDeny(string sddl, string aces) => new Regex(@"D:([A-Z]*)(?=\()").Replace(sddl, "D:$1" + aces, 1);
 
         /// <summary>Met en commentaire les lignes qui détournent les serveurs de Windows Update.</summary>
         public static string CleanHosts(string text, out int count)
@@ -340,7 +342,7 @@ namespace Maj3Clics
             foreach (var t in Tasks.Concat(new[] { MedicTask })) Step(t, () => EnableTask(t, false));
             // Le réparateur d'abord : c'est lui qui remet les autres en route.
             foreach (var s in Services.Where(s => s.Ours).OrderBy(s => s.Name == "WaaSMedicSvc" ? 0 : 1))
-                Step(s.Title, () => { if (KeyExists(s.Key)) { SetStart(s, "disabled"); StopService(s.Name); LockKey(s.Key); } });
+                Step(s.Title, () => { if (KeyExists(s.Key)) { SetStart(s, "disabled"); StopService(s.Name); LockService(s.Name); } });
         }
 
         static void EnableService(Service s)
@@ -376,6 +378,18 @@ namespace Maj3Clics
                 if (start == "delayed-auto") Write(k, "DelayedAutostart", 1, RegistryValueKind.DWord);
             }
             _reboot = true;
+        }
+
+        /// <summary>
+        /// Interdit de démarrer le service et de changer son démarrage. Sans ce verrou, un simple programme administrateur
+        /// qui interroge Windows Update remet le service en route : Windows change lui-même son démarrage.
+        /// </summary>
+        static void LockService(string name)
+        {
+            var sddl = ServiceSddl(name);
+            if (sddl == null || StripDeny(sddl) != null) return;
+            // DC : changer la configuration ; RP : démarrer. Changer les droits reste permis, donc réactiver aussi.
+            if (Sc("sdset " + name + " " + AddDeny(sddl, "(D;;DCRP;;;BA)(D;;DCRP;;;SY)")) != 0) Log.Write("Verrou refusé par Windows : " + name);
         }
 
         static void StartService(string name)
@@ -478,18 +492,6 @@ namespace Maj3Clics
                     return k != null && k.GetAccessControl(AccessControlSections.Access).GetAccessRules(true, true, typeof(SecurityIdentifier)).Cast<RegistryAccessRule>().Any(r => r.AccessControlType == AccessControlType.Deny);
             }
             catch (Exception ex) when (ex is SecurityException || ex is UnauthorizedAccessException) { return true; }
-        }
-
-        /// <summary>Sans ce verrou, un simple programme administrateur qui interroge Windows Update remet le service en route : Windows change lui-même son démarrage.</summary>
-        static void LockKey(string path)
-        {
-            using (var k = Registry.LocalMachine.OpenSubKey(path, RegistryKeyPermissionCheck.ReadWriteSubTree, RegistryRights.ChangePermissions | RegistryRights.ReadPermissions))
-            {
-                var s = k.GetAccessControl(AccessControlSections.Access);
-                s.AddAccessRule(new RegistryAccessRule(new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null), RegistryRights.SetValue, AccessControlType.Deny));
-                k.SetAccessControl(s);
-                Log.Write("Verrou posé : " + path);
-            }
         }
 
         static void UnlockKey(string path)

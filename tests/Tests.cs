@@ -67,6 +67,7 @@ static class T
         Eq("", UpdateLock.ShowPage("hide:windowsupdate"), "page seule"); Eq("hide:about;sound", UpdateLock.ShowPage("hide:about;windowsupdate-action;sound"), "page parmi d'autres");
         Eq(null, UpdateLock.ShowPage("hide:about"), "autre page"); Eq(null, UpdateLock.ShowPage("showonly:about"), "showonly"); Eq(null, UpdateLock.ShowPage(null), "pas de page");
         Eq("D:(A;;CCLC;;;SY)S:(AU;FA;WD;;;WD)", UpdateLock.StripDeny("D:(D;;GA;;;SY)(A;;CCLC;;;SY)S:(AU;FA;WD;;;WD)"), "interdiction"); Eq(null, UpdateLock.StripDeny("D:(A;;CCLC;;;SY)"), "pas d'interdiction");
+        Eq("D:AI(D;;RP;;;SY)(A;;CCLC;;;SY)S:(AU;FA;WD;;;WD)", UpdateLock.AddDeny("D:AI(A;;CCLC;;;SY)S:(AU;FA;WD;;;WD)", "(D;;RP;;;SY)"), "verrou de service");
         var hosts = "# 0.0.0.0 windowsupdate.com\r\n127.0.0.1 localhost\r\n0.0.0.0 fe2.update.microsoft.com\r\n\t::1  dl.delivery.mp.microsoft.com # x\r\n0.0.0.0 notwindowsupdate.community\r\n0.0.0.0 pub.example";
         var clean = UpdateLock.CleanHosts(hosts, out int cut);
         Eq(2, cut, "lignes hosts"); Eq(true, clean.Contains("\n# MAJ 3 Clics : 0.0.0.0 fe2."), "hosts commente"); Eq(true, clean.Contains("\r\n127.0.0.1 localhost\r\n"), "hosts garde"); UpdateLock.CleanHosts(clean, out cut); Eq(0, cut, "hosts deja propre");
