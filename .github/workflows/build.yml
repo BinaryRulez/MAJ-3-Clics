@@ -1,0 +1,70 @@
+name: Build
+
+on:
+  push:
+    branches: [main, 'claude/**']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.package.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - run: dotnet run --project tests
+      - name: Build demo
+        run: dotnet build src -c Release -p:Demo=1 -o demo
+      - name: Search, search again, install, search again
+        shell: powershell
+        timeout-minutes: 5
+        run: ./tests/test-window.ps1 -Exe "$pwd\demo\MAJ-3-Clics.exe"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens
+          path: screens/
+          if-no-files-found: ignore
+      - name: Build release
+        run: dotnet build src -c Release --no-incremental
+      - name: Package
+        id: package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory dist | Out-Null
+          Copy-Item src/bin/Release/net48/MAJ-3-Clics.exe dist
+          $version = [version][Diagnostics.FileVersionInfo]::GetVersionInfo("$pwd/dist/MAJ-3-Clics.exe").FileVersion
+          "version=$($version.ToString(3))" >> $env:GITHUB_OUTPUT
+          "$((Get-FileHash dist/MAJ-3-Clics.exe -Algorithm SHA256).Hash.ToLower())  MAJ-3-Clics.exe" | Set-Content dist/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  release:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - name: Publish if this version is new
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          if gh release view "v$VERSION" >/dev/null 2>&1; then echo "Already published"; exit 0; fi
+          awk -v v="$VERSION" 'index($0, "## [" v "]") == 1 { on = 1; next } on && /^## \[/ { exit } on' CHANGELOG.md > notes.md
+          gh release create "v$VERSION" dist/* --target "$GITHUB_SHA" --title "MAJ 3 Clics $VERSION" --notes-file notes.md

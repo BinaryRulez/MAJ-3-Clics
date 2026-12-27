@@ -1,0 +1,296 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Text;
+using System.Linq;
+using System.Windows.Forms;
+
+namespace Maj3Clics
+{
+    static class Theme
+    {
+        public static readonly Color Back = Color.FromArgb(15, 18, 25), Card = Color.FromArgb(26, 31, 41), CardHover = Color.FromArgb(34, 40, 53),
+            Line = Color.FromArgb(48, 56, 72), Text = Color.FromArgb(240, 243, 248), Dim = Color.FromArgb(152, 163, 182),
+            Green = Color.FromArgb(34, 197, 110), GreenDeep = Color.FromArgb(14, 159, 96), Red = Color.FromArgb(248, 96, 104),
+            Amber = Color.FromArgb(250, 184, 74), Blue = Color.FromArgb(96, 156, 255), Violet = Color.FromArgb(168, 132, 255);
+
+        public static float Scale = 1;
+        public static int S(float v) => (int)Math.Round(v * Scale);
+        public static Font Font(float px, FontStyle style = FontStyle.Regular, bool semi = false) =>
+            new Font(semi ? "Segoe UI Semibold" : "Segoe UI", px * Scale, style, GraphicsUnit.Pixel);
+
+        public static GraphicsPath Round(RectangleF r, float radius)
+        {
+            var p = new GraphicsPath();
+            float d = Math.Max(1, Math.Min(radius * 2, Math.Min(r.Width, r.Height)));
+            p.AddArc(r.X, r.Y, d, d, 180, 90); p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+            p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90); p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+            p.CloseFigure();
+            return p;
+        }
+
+        public static void Fill(Graphics g, RectangleF r, float radius, Color c)
+        {
+            using (var p = Round(r, radius)) using (var b = new SolidBrush(c)) g.FillPath(b, p);
+        }
+
+        public static void Smooth(Graphics g)
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+        }
+
+        public static void Write(Graphics g, string text, Font f, Color c, Rectangle r, TextFormatFlags extra = TextFormatFlags.Left) =>
+            TextRenderer.DrawText(g, text, f, r, c, TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter | extra);
+
+        public static void Check(Graphics g, RectangleF r, Color c, float width)
+        {
+            using (var pen = new Pen(c, width) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+                g.DrawLines(pen, new[] { new PointF(r.X + r.Width * .22f, r.Y + r.Height * .53f), new PointF(r.X + r.Width * .42f, r.Y + r.Height * .72f), new PointF(r.X + r.Width * .78f, r.Y + r.Height * .3f) });
+        }
+    }
+
+    /// <summary>Bouton arrondi. Reste un vrai bouton : Tab, Entrée et lecteurs d'écran fonctionnent.</summary>
+    sealed class PillButton : Button
+    {
+        bool _hover, _down;
+        public Color From = Theme.Green, To = Theme.GreenDeep, Ink = Color.FromArgb(5, 24, 14);
+        public bool Quiet;
+
+        public PillButton()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
+            FlatStyle = FlatStyle.Flat; FlatAppearance.BorderSize = 0; Cursor = Cursors.Hand; BackColor = Theme.Back;
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hover = _down = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e) { _down = true; Invalidate(); base.OnMouseDown(e); }
+        protected override void OnMouseUp(MouseEventArgs e) { _down = false; Invalidate(); base.OnMouseUp(e); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            Theme.Smooth(g);
+            g.Clear(Theme.Back);
+            var r = new RectangleF(1, 1, Width - 2, Height - 2);
+            Color a = From, b = To, ink = Ink;
+            if (Quiet || !Enabled) { a = b = _hover && Enabled ? Theme.CardHover : Theme.Card; ink = Enabled ? Theme.Text : Theme.Dim; }
+            else if (_down) a = b;
+            else if (_hover) { a = ControlPaint.Light(a, .25f); b = ControlPaint.Light(b, .15f); }
+            using (var p = Theme.Round(r, Height / 2f))
+            using (var br = new LinearGradientBrush(r, a, b, 20f))
+            {
+                g.FillPath(br, p);
+                if (Focused && ShowFocusCues) using (var pen = new Pen(Theme.Text, Theme.S(2))) g.DrawPath(pen, p);
+            }
+            Theme.Write(g, Text, Font, ink, ClientRectangle, TextFormatFlags.HorizontalCenter);
+        }
+    }
+
+    /// <summary>Anneau d'avancement avec l'icône de l'appli au centre.</summary>
+    sealed class Ring : Control
+    {
+        readonly Timer _timer = new Timer { Interval = 30 };
+        float _angle, _shown;
+        /// <summary>0 à 1 ; négatif : attente sans durée connue.</summary>
+        public float Value;
+        public Color Tint = Theme.Green;
+        public Image Picture;
+
+        public Ring()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer, true);
+            SetStyle(ControlStyles.Selectable, false);
+            BackColor = Theme.Back;
+            _timer.Tick += (s, e) =>
+            {
+                _angle = (_angle + 7) % 360;
+                _shown += (Math.Max(0, Value) - _shown) * .18f;
+                Invalidate();
+            };
+        }
+
+        public void Set(float value, Color tint, bool animate)
+        {
+            Value = value; Tint = tint; _timer.Enabled = animate;
+            if (!animate) _shown = Math.Max(0, value);
+            Invalidate();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            Theme.Smooth(g);
+            float w = Theme.S(8);
+            var r = new RectangleF(w, w, Width - 2 * w, Height - 2 * w);
+            using (var pen = new Pen(Theme.Card, w)) g.DrawEllipse(pen, r);
+            using (var pen = new Pen(Tint, w) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+            {
+                if (Value < 0) g.DrawArc(pen, r, _angle, 80);
+                else if (_shown > .995f) g.DrawEllipse(pen, r);
+                else if (_shown > .005f) g.DrawArc(pen, r, -90, 360 * _shown);
+            }
+            if (Picture != null)
+            {
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                float s = Width * .5f;
+                g.DrawImage(Picture, (Width - s) / 2, (Height - s) / 2, s, s);
+            }
+        }
+
+        protected override void Dispose(bool disposing) { if (disposing) _timer.Dispose(); base.Dispose(disposing); }
+    }
+
+    /// <summary>Liste des mises à jour, une carte par élément avec un interrupteur.</summary>
+    sealed class CardList : Control
+    {
+        List<Entry> _rows = new List<Entry>();
+        int _scroll, _hover = -1, _focus = -1;
+        bool _drag;
+        readonly Font _title = Theme.Font(14.5f, FontStyle.Regular, true), _sub = Theme.Font(12.5f);
+        public bool Locked;
+        public string EmptyText = "";
+        /// <summary>L'utilisateur veut changer l'interrupteur.</summary>
+        public event Action<Entry> Toggled;
+
+        static int RowH => Theme.S(66);
+        static int Gap => Theme.S(8);
+        int Total => _rows.Count * (RowH + Gap);
+        int MaxScroll => Math.Max(0, Total - Gap - Height);
+
+        public CardList()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.Selectable, true);
+            BackColor = Theme.Back; TabStop = true;
+            AccessibleRole = AccessibleRole.List; AccessibleName = "Mises à jour";
+        }
+
+        public void SetRows(List<Entry> rows) { _rows = rows; _scroll = 0; _hover = _focus = -1; Invalidate(); }
+
+        public void Reveal(Entry e)
+        {
+            int i = _rows.IndexOf(e);
+            if (i < 0) return;
+            int top = i * (RowH + Gap);
+            if (top < _scroll) _scroll = top;
+            else if (top + RowH > _scroll + Height) _scroll = top + RowH - Height;
+            Invalidate();
+        }
+
+        void ScrollTo(int v) { _scroll = Math.Max(0, Math.Min(MaxScroll, v)); Invalidate(); }
+        protected override void OnResize(EventArgs e) { ScrollTo(_scroll); base.OnResize(e); }
+        protected override void OnMouseWheel(MouseEventArgs e) { ScrollTo(_scroll - Math.Sign(e.Delta) * (RowH + Gap)); base.OnMouseWheel(e); }
+        int At(Point p) { int i = (p.Y + _scroll) / (RowH + Gap); return p.Y + _scroll >= 0 && i < _rows.Count && (p.Y + _scroll) % (RowH + Gap) < RowH ? i : -1; }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            if (_drag) { ScrollTo((int)((long)(e.Y - Height * Height / Math.Max(1, Total) / 2) * Total / Math.Max(1, Height))); return; }
+            int h = At(e.Location);
+            if (h != _hover) { _hover = h; Invalidate(); }
+            Cursor = h >= 0 && CanToggle(_rows[h]) ? Cursors.Hand : Cursors.Default;
+            base.OnMouseMove(e);
+        }
+
+        protected override void OnMouseLeave(EventArgs e) { _hover = -1; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e) { Focus(); _drag = MaxScroll > 0 && e.X > Width - Theme.S(12); base.OnMouseDown(e); }
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            if (!_drag && e.Button == MouseButtons.Left) Toggle(At(e.Location));
+            _drag = false;
+            base.OnMouseUp(e);
+        }
+
+        bool CanToggle(Entry e) => !Locked && e.Item.Installable && e.Item.State == State.Waiting;
+        void Toggle(int i) { if (i >= 0 && CanToggle(_rows[i])) { _focus = i; Toggled?.Invoke(_rows[i]); Invalidate(); } }
+        protected override bool IsInputKey(Keys k) => k == Keys.Up || k == Keys.Down || base.IsInputKey(k);
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if ((e.KeyCode == Keys.Down || e.KeyCode == Keys.Up) && _rows.Count > 0)
+            {
+                _focus = Math.Max(0, Math.Min(_rows.Count - 1, _focus + (e.KeyCode == Keys.Down ? 1 : -1)));
+                Reveal(_rows[_focus]);
+            }
+            else if (e.KeyCode == Keys.Space) Toggle(_focus);
+            base.OnKeyDown(e);
+        }
+        protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
+        protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
+
+        static void Kind(UpdateItem i, out Color c, out string glyph)
+        {
+            if (i.Firmware) { c = Theme.Amber; glyph = "B"; }
+            else if (i.Group == "Pilotes") { c = Theme.Green; glyph = "P"; }
+            else if (i.Group == "Windows") { c = Theme.Blue; glyph = "W"; }
+            else if (i.Group == "Applications") { c = Theme.Violet; glyph = "A"; }
+            else { c = Theme.Dim; glyph = "?"; }
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            Theme.Smooth(g);
+            if (_rows.Count == 0)
+            {
+                TextRenderer.DrawText(g, EmptyText, _sub, new Rectangle(Theme.S(30), 0, Width - Theme.S(60), Theme.S(120)), Theme.Dim,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.WordBreak);
+                return;
+            }
+            int bar = MaxScroll > 0 ? Theme.S(12) : 0;
+            for (int i = 0; i < _rows.Count; i++)
+            {
+                int y = i * (RowH + Gap) - _scroll;
+                if (y > Height || y + RowH < 0) continue;
+                PaintRow(g, _rows[i].Item, new Rectangle(0, y, Width - bar, RowH), i);
+            }
+            if (bar > 0)
+            {
+                float h = Math.Max(Theme.S(30), (float)Height * Height / Total), y = (Height - h) * _scroll / MaxScroll;
+                Theme.Fill(g, new RectangleF(Width - Theme.S(6), y, Theme.S(4), h), Theme.S(2), Theme.Line);
+            }
+        }
+
+        void PaintRow(Graphics g, UpdateItem it, Rectangle r, int index)
+        {
+            Theme.Fill(g, r, Theme.S(14), index == _hover ? Theme.CardHover : Theme.Card);
+            if (index == _focus && Focused)
+                using (var p = Theme.Round(new RectangleF(r.X + 1, r.Y + 1, r.Width - 2, r.Height - 2), Theme.S(14))) using (var pen = new Pen(Theme.Dim, 1)) g.DrawPath(pen, p);
+
+            Kind(it, out var tint, out var glyph);
+            int d = Theme.S(36);
+            var badge = new Rectangle(r.X + Theme.S(14), r.Y + (r.Height - d) / 2, d, d);
+            Theme.Fill(g, badge, Theme.S(11), Color.FromArgb((tint.R + 2 * Theme.Card.R) / 3, (tint.G + 2 * Theme.Card.G) / 3, (tint.B + 2 * Theme.Card.B) / 3));
+            Theme.Write(g, glyph, _title, tint, badge, TextFormatFlags.HorizontalCenter);
+
+            int right = Theme.S(60), x = badge.Right + Theme.S(12), w = r.Right - right - x;
+            Theme.Write(g, it.Title, _title, Theme.Text, new Rectangle(x, r.Y + Theme.S(12), w, Theme.S(21)));
+            string sub = it.Message.Length > 0 ? it.Message
+                : string.Join("  ·  ", new[] { it.Current.Length > 0 && it.Available.Length > 0 ? it.Current + " → " + it.Available : it.Available, it.Note }.Where(t => !string.IsNullOrEmpty(t)));
+            var ink = it.State == State.Failed ? Theme.Red : it.State == State.NeedsReboot || it.State == State.Skipped ? Theme.Amber
+                : it.State == State.Done ? Theme.Green : it.State == State.Running ? Theme.Blue : Theme.Dim;
+            Theme.Write(g, sub, _sub, ink, new Rectangle(x, r.Y + Theme.S(34), w, Theme.S(19)));
+
+            var spot = new RectangleF(r.Right - Theme.S(48), r.Y + r.Height / 2f - Theme.S(11), Theme.S(22), Theme.S(22));
+            if (it.State == State.Waiting)
+            {
+                if (!it.Installable) return;
+                var sw = new RectangleF(r.Right - Theme.S(54), r.Y + r.Height / 2f - Theme.S(11), Theme.S(40), Theme.S(22));
+                Theme.Fill(g, sw, sw.Height / 2, it.Selected ? Theme.Green : Theme.Line);
+                float k = Theme.S(16), m = Theme.S(3);
+                using (var b = new SolidBrush(Color.White)) g.FillEllipse(b, it.Selected ? sw.Right - k - m : sw.X + m, sw.Y + m, k, k);
+            }
+            else if (it.State == State.Done || it.State == State.NeedsReboot)
+            {
+                Theme.Fill(g, spot, spot.Height / 2, it.State == State.Done ? Theme.Green : Theme.Amber);
+                Theme.Check(g, spot, Theme.Back, Theme.S(2.4f));
+            }
+            else if (it.State == State.Running)
+                using (var b = new SolidBrush(Theme.Blue)) for (int k = 0; k < 3; k++) g.FillEllipse(b, spot.X + k * Theme.S(8), spot.Y + Theme.S(9), Theme.S(5), Theme.S(5));
+            else Theme.Write(g, "!", _title, ink, Rectangle.Round(spot), TextFormatFlags.HorizontalCenter);
+        }
+
+        protected override void Dispose(bool disposing) { if (disposing) { _title.Dispose(); _sub.Dispose(); } base.Dispose(disposing); }
+    }
+}

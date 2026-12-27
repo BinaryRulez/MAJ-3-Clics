@@ -1,0 +1,32 @@
+# MAJ 3 Clics
+
+Met à jour Windows, les pilotes et les applications d'un PC, depuis une icône près de l'horloge.
+
+![La fenêtre de MAJ 3 Clics, avec des données fictives](docs/fenetre.png)
+
+1. Télécharge `MAJ-3-Clics.exe` depuis la [dernière version](https://github.com/BinaryRulez/MAJ-3-Clics/releases/latest), ouvre-le et réponds « Oui » : l'appli s'installe et s'ouvre près de l'horloge.
+2. Clique sur **Rechercher**, puis **Tout mettre à jour**.
+3. Clique sur **Redémarrer le PC** si le bouton le propose.
+
+Pour relancer une recherche après un premier scan : **Rechercher à nouveau**.
+
+Windows ne redemande plus « Oui » ensuite : l'appli est dans Program Files et se lance par une tâche planifiée avec les droits administrateur.
+Elle démarre avec Windows, cherche une fois par jour et prévient. Elle n'installe jamais seule.
+
+## Sources
+- Windows et pilotes : Windows Update
+- NVIDIA : nvidia.com, signature vérifiée
+- Intel graphique, Wi-Fi et Bluetooth : intel.com, empreinte et signature vérifiées
+- Applications : winget et Microsoft Store
+
+## Au choix, désactivés d'office
+- BIOS
+- Bluetooth Intel avant la version 24.50, dont l'installeur ouvre une fenêtre
+- Nouvelle version de Windows et mises à jour facultatives
+
+Journal : `C:\ProgramData\MAJ-3-Clics\journal.txt`. Désinstallation : Paramètres, Applications.
+
+## Compiler
+`dotnet build src -c Release` (cible .NET Framework 4.8). `-p:Demo=1` : données fictives.
+
+Tests : `dotnet run --project tests`. Une nouvelle version est publiée automatiquement quand `<Version>` change dans `src/Maj3Clics.csproj` sur `main`.
