@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -11,7 +10,7 @@ namespace Maj3Clics
 {
     /// <summary>La fenêtre : un seul grand bouton, qui devient Rechercher, Tout mettre à jour puis Redémarrer.
     /// Un second bouton, plus discret, relance la recherche quand le grand sert à autre chose.</summary>
-    sealed class MainWindow : Form
+    sealed class MainWindow : Flyout
     {
         enum Step { Search, Searching, Install, Installing, Reboot, Finished }
 
@@ -20,12 +19,10 @@ namespace Maj3Clics
         readonly PillButton _main = new PillButton(), _again = new PillButton { Quiet = true };
         readonly CardList _list = new CardList();
         readonly LinkLabel _journal = new LinkLabel();
-        readonly Font _brand = Theme.Font(15, FontStyle.Regular, true), _headline = Theme.Font(24, FontStyle.Regular, true), _text = Theme.Font(13.5f);
-        readonly Image _picture;
+        readonly Font _headline = Theme.Font(24, FontStyle.Regular, true), _text = Theme.Font(13.5f);
         List<Entry> _entries = new List<Entry>();
         Step _step = Step.Search;
         string _head = "Prêt", _detail = "";
-        bool _hoverClose;
         /// <summary>Un redémarrage est attendu : une nouvelle recherche ne doit pas le faire oublier.</summary>
         bool _reboot;
         volatile bool _stop;
@@ -37,18 +34,9 @@ namespace Maj3Clics
         public event Action<string> InstallFinished;
         public event Action StateChanged;
 
-        public MainWindow(Icon icon)
+        public MainWindow(Icon icon) : base(icon, "MAJ 3 Clics", W, H)
         {
-            Text = "MAJ 3 Clics"; Icon = icon;
-            AutoScaleMode = AutoScaleMode.None;
-            FormBorderStyle = FormBorderStyle.None;
-            StartPosition = FormStartPosition.Manual;
-            BackColor = Theme.Back; ForeColor = Theme.Text; DoubleBuffered = true; KeyPreview = true;
-            var area = Screen.PrimaryScreen.WorkingArea;
-            ClientSize = new Size(Theme.S(W), Math.Min(Theme.S(H), area.Height - Theme.S(24)));
-
-            using (var big = new Icon(icon, 128, 128)) _picture = big.ToBitmap();
-            _ring.Picture = _picture;
+            _ring.Picture = Picture;
             _ring.Bounds = new Rectangle((ClientSize.Width - Theme.S(136)) / 2, Theme.S(62), Theme.S(136), Theme.S(136));
             _main.Bounds = new Rectangle(Theme.S(Pad), Theme.S(280), ClientSize.Width - 2 * Theme.S(Pad), Theme.S(54));
             _main.Font = Theme.Font(17, FontStyle.Regular, true);
@@ -60,27 +48,12 @@ namespace Maj3Clics
             _journal.Location = new Point(Theme.S(Pad), ClientSize.Height - Theme.S(34));
             _journal.LinkClicked += (s, e) => Open(Log.FilePath);
             Controls.AddRange(new Control[] { _ring, _main, _again, _list, _journal });
+            FirstFocus = _main;
 
             _main.Click += (s, e) => OnMain();
             _again.Click += (s, e) => { _main.Focus(); StartSearch(); };
             _list.Toggled += OnToggled;
             Show(Step.Search, "Prêt", "Un clic pour tout vérifier : Windows, pilotes et applis.");
-        }
-
-        protected override CreateParams CreateParams { get { var p = base.CreateParams; p.ClassStyle |= 0x20000; return p; } } // ombre
-
-        /// <summary>S'ouvre près de l'horloge, comme les panneaux de Windows.</summary>
-        public void BringUp()
-        {
-            if (!Visible)
-            {
-                var a = Screen.PrimaryScreen.WorkingArea;
-                Location = new Point(a.Right - Width - Theme.S(12), a.Bottom - Height - Theme.S(12));
-                Show();
-            }
-            if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
-            Activate();
-            _main.Focus();
         }
 
         void OnMain()
@@ -123,9 +96,12 @@ namespace Maj3Clics
 
         // ---------- Recherche ----------
 
+        /// <summary>Vrai pendant que l'écran Windows Update travaille.</summary>
+        public Func<bool> Elsewhere = () => false;
+
         public void StartSearch()
         {
-            if (Busy) return;
+            if (Busy || Waiting()) return;
             _entries = new List<Entry>();
             _list.EmptyText = ""; _list.SetRows(_entries);
             Show(Step.Searching, "Recherche…", "Compte environ une minute.");
@@ -142,6 +118,13 @@ namespace Maj3Clics
                     SearchFinished?.Invoke(Ready().Count);
                 });
             });
+        }
+
+        bool Waiting()
+        {
+            if (!Elsewhere()) return false;
+            _detail = "Attends la fin du changement de Windows Update."; Invalidate();
+            return true;
         }
 
         void ShowReady()
@@ -168,7 +151,7 @@ namespace Maj3Clics
         public void StartInstall()
         {
             var ready = Ready();
-            if (Busy || ready.Count == 0) return;
+            if (Busy || ready.Count == 0 || Waiting()) return;
 #if !DEMO
             var power = SystemInformation.PowerStatus;
             if (power.PowerLineStatus == PowerLineStatus.Offline)
@@ -217,52 +200,15 @@ namespace Maj3Clics
 
         // ---------- Fenêtre ----------
 
-        Rectangle CloseBox => new Rectangle(ClientSize.Width - Theme.S(52), Theme.S(8), Theme.S(40), Theme.S(36));
-
         protected override void OnPaint(PaintEventArgs e)
         {
+            base.OnPaint(e);
             var g = e.Graphics;
-            Theme.Smooth(g);
-            using (var pen = new Pen(Theme.Line)) g.DrawRectangle(pen, 0, 0, ClientSize.Width - 1, ClientSize.Height - 1);
-            g.DrawImage(_picture, Theme.S(18), Theme.S(15), Theme.S(22), Theme.S(22));
-            Theme.Write(g, "MAJ 3 Clics", _brand, Theme.Text, new Rectangle(Theme.S(50), Theme.S(12), Theme.S(240), Theme.S(28)));
-            var c = CloseBox;
-            if (_hoverClose) Theme.Fill(g, c, Theme.S(10), Theme.CardHover);
-            using (var pen = new Pen(_hoverClose ? Theme.Text : Theme.Dim, Theme.S(1.6f)))
-            {
-                float m = Theme.S(5), cx = c.X + c.Width / 2f, cy = c.Y + c.Height / 2f;
-                g.DrawLine(pen, cx - m, cy - m, cx + m, cy + m); g.DrawLine(pen, cx - m, cy + m, cx + m, cy - m);
-            }
             int w = ClientSize.Width - 2 * Theme.S(Pad);
             Theme.Write(g, _head, _headline, Theme.Text, new Rectangle(Theme.S(Pad), Theme.S(206), w, Theme.S(34)), TextFormatFlags.HorizontalCenter);
             Theme.Write(g, _detail, _text, Theme.Dim, new Rectangle(Theme.S(Pad), Theme.S(242), w, Theme.S(24)), TextFormatFlags.HorizontalCenter);
             Theme.Write(g, "Version " + typeof(MainWindow).Assembly.GetName().Version.ToString(3), _text, Theme.Dim,
                 new Rectangle(ClientSize.Width / 2, ClientSize.Height - Theme.S(38), ClientSize.Width / 2 - Theme.S(Pad), Theme.S(24)), TextFormatFlags.Right);
-        }
-
-        [DllImport("user32.dll")] static extern bool ReleaseCapture();
-        [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
-
-        protected override void OnMouseDown(MouseEventArgs e)
-        {
-            if (e.Button == MouseButtons.Left && !CloseBox.Contains(e.Location) && e.Y < Theme.S(52)) { ReleaseCapture(); SendMessage(Handle, 0xA1, (IntPtr)2, IntPtr.Zero); }
-            base.OnMouseDown(e);
-        }
-        protected override void OnMouseClick(MouseEventArgs e) { if (CloseBox.Contains(e.Location)) Hide(); base.OnMouseClick(e); }
-        protected override void OnMouseMove(MouseEventArgs e)
-        {
-            bool h = CloseBox.Contains(e.Location);
-            if (h != _hoverClose) { _hoverClose = h; Invalidate(CloseBox); }
-            base.OnMouseMove(e);
-        }
-        protected override void OnMouseLeave(EventArgs e) { _hoverClose = false; Invalidate(CloseBox); base.OnMouseLeave(e); }
-        protected override void OnKeyDown(KeyEventArgs e) { if (e.KeyCode == Keys.Escape) Hide(); base.OnKeyDown(e); }
-
-        protected override void OnFormClosing(FormClosingEventArgs e)
-        {
-            // Fermer range l'appli près de l'horloge ; « Quitter » est dans son menu.
-            if (e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); }
-            base.OnFormClosing(e);
         }
 
         public static void Open(string target)
@@ -271,8 +217,6 @@ namespace Maj3Clics
             try { using (Process.Start("explorer.exe", "\"" + target + "\"")) { } }
             catch (Exception ex) { Log.Write("Ouverture impossible : " + ex.Message); }
         }
-
-        void Ui(Action a) { if (!IsDisposed && IsHandleCreated) try { BeginInvoke(a); } catch (InvalidOperationException) { } }
 
         void Worker(Action a)
         {
@@ -291,7 +235,7 @@ namespace Maj3Clics
         protected override void Dispose(bool disposing)
         {
             base.Dispose(disposing);
-            if (disposing) { _picture.Dispose(); _brand.Dispose(); _headline.Dispose(); _text.Dispose(); }
+            if (disposing) { _headline.Dispose(); _text.Dispose(); }
         }
     }
 }

@@ -32,6 +32,8 @@ namespace Maj3Clics
                 if (has("--install")) return Setup.Install(has("--quiet"), !has("--no-start"));
                 if (has("--uninstall")) return Setup.Uninstall(has("--quiet"));
                 if (has("--update")) return Update();
+                int wu = Array.FindIndex(args, a => a.StartsWith("--windows-update", StringComparison.OrdinalIgnoreCase));
+                if (wu >= 0) return WindowsUpdate(args[wu], args.Length > wu + 1 ? args[wu + 1] : "");
                 if (has("--tray") || has("--show")) return Run(has("--show"));
                 // Double-clic : l'appli installée s'ouvre par sa tâche, sans nouvelle question de Windows.
                 return Setup.IsInstalledCopy ? Setup.OpenInstalled() : Setup.Install(false, true);
@@ -50,6 +52,16 @@ namespace Maj3Clics
         {
             var version = Updater.Check();
             if (version != null) Updater.Launch(Updater.Download(version, Setup.Folder));
+            return 0;
+        }
+
+        /// <summary>« --windows-update on|off|status », en administrateur. « status » rend le nombre de blocages.</summary>
+        static int WindowsUpdate(string option, string what)
+        {
+            if (option.EndsWith("-system", StringComparison.OrdinalIgnoreCase)) return UpdateLock.RunSystemPart(what == "on");
+            if (what == "status") return UpdateLock.LogState("État");
+            if (what != "on" && what != "off") return 1;
+            UpdateLock.Apply(what == "on");
             return 0;
         }
 
@@ -76,6 +88,7 @@ namespace Maj3Clics
         readonly Icon _small = Program.LoadIcon(SystemInformation.SmallIconSize.Width), _large = Program.LoadIcon(128);
         readonly NotifyIcon _tray;
         readonly MainWindow _window;
+        readonly UpdateWindow _updateWindow;
         readonly Timer _daily = new Timer { Interval = 3 * 60 * 1000 };
         readonly EventWaitHandle _show, _quit;
         readonly RegisteredWaitHandle _showWait, _quitWait;
@@ -88,11 +101,14 @@ namespace Maj3Clics
         public TrayApp(bool show)
         {
             _window = new MainWindow(_large);
+            _updateWindow = new UpdateWindow(_large) { Elsewhere = () => _window.Busy };
+            _window.Elsewhere = () => _updateWindow.Changing;
             var ui = SynchronizationContext.Current;
             var menu = new ContextMenuStrip();
             menu.Items.Add("Ouvrir MAJ 3 Clics", null, (s, e) => _window.BringUp()).Font = new Font(menu.Font, FontStyle.Bold);
             menu.Items.Add(_search = new ToolStripMenuItem("Rechercher", null, (s, e) => { _window.BringUp(); _window.StartSearch(); }));
             menu.Items.Add(_install = new ToolStripMenuItem("Tout mettre à jour", null, (s, e) => { _window.BringUp(); _window.StartInstall(); }) { Enabled = false });
+            menu.Items.Add("Windows Update…", null, (s, e) => OpenWindowsUpdate());
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(_update = new ToolStripMenuItem("", null, (s, e) => { if (_newVersion == null) CheckUpdate(true); else InstallUpdate(); }));
             var daily = new ToolStripMenuItem("La rechercher chaque jour") { Checked = Updater.Daily, CheckOnClick = true };
@@ -134,8 +150,13 @@ namespace Maj3Clics
             };
             _daily.Start();
 #endif
+#if DEMO
+            if (Environment.CommandLine.Contains("--windows-update")) { OpenWindowsUpdate(); return; }
+#endif
             if (show) _window.BringUp();
         }
+
+        void OpenWindowsUpdate() { _window.Hide(); _updateWindow.BringUp(); _updateWindow.Check(); }
 
         void Notify(string text, bool isUpdate = false) { _balloonIsUpdate = isUpdate; _tray.ShowBalloonTip(6000, "MAJ 3 Clics", text, ToolTipIcon.None); }
 
@@ -168,13 +189,13 @@ namespace Maj3Clics
         async void InstallUpdate()
         {
             if (_updating || _newVersion == null) return;
-            if (_window.Busy) { Notify("Attends la fin du travail en cours, puis réessaie."); return; }
+            if (_window.Busy || _updateWindow.Changing) { Notify("Attends la fin du travail en cours, puis réessaie."); return; }
             _updating = true; ShowUpdate();
             try
             {
                 Notify("Téléchargement de la version " + _newVersion + "…");
                 var file = await Task.Run(() => Updater.Download(_newVersion, Setup.Folder));
-                if (_window.Installing) throw new InvalidOperationException("une installation est en cours.");
+                if (_window.Installing || _updateWindow.Changing) throw new InvalidOperationException("une installation est en cours.");
                 Updater.Launch(file);
             }
             catch (Exception ex)
@@ -192,7 +213,9 @@ namespace Maj3Clics
                 if (!silent) { _window.BringUp(); MessageBox.Show(_window, "Une installation est en cours. Clique sur « Arrêter » et attends la fin de l'élément.", "MAJ 3 Clics"); }
                 return;
             }
+            if (_updateWindow.Changing) { if (!silent) _updateWindow.BringUp(); return; }
             _tray.Visible = false;
+            _updateWindow.Hide();
             _window.Hide();
             ExitThread();
         }
@@ -202,7 +225,7 @@ namespace Maj3Clics
             if (disposing)
             {
                 _showWait.Unregister(null); _quitWait.Unregister(null); _show.Dispose(); _quit.Dispose();
-                _daily.Dispose(); _tray.Dispose(); _window.Dispose(); _small.Dispose(); _large.Dispose();
+                _daily.Dispose(); _tray.Dispose(); _window.Dispose(); _updateWindow.Dispose(); _small.Dispose(); _large.Dispose();
             }
             base.Dispose(disposing);
         }

@@ -33,6 +33,16 @@ namespace Maj3Clics
 
         public List<UpdateItem> Scan()
         {
+            try { return Search(); }
+            catch (Exception ex) when (UpdateLock.Find().Count > 0)
+            {
+                Log.Write("Windows Update bloqué : " + ex);
+                throw new InvalidOperationException("Windows Update est bloqué");
+            }
+        }
+
+        List<UpdateItem> Search()
+        {
             dynamic searcher = Session().CreateUpdateSearcher();
             searcher.Online = true;
             try

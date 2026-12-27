@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using Maj3Clics;
 static class T
 {
@@ -63,6 +64,25 @@ static class T
         Eq(new Version(3, 2, 0), Updater.ParseVersion("https://github.com/BinaryRulez/MAJ-3-Clics/releases/tag/v3.2.0"), "version github");
         Eq(null, Updater.ParseVersion("https://github.com/BinaryRulez/MAJ-3-Clics/releases"), "aucune version"); Eq(null, Updater.ParseVersion(null), "pas d'adresse");
         Eq("abc", Updater.ParseHash("def  install.ps1\r\nabc  MAJ-3-Clics.exe\r\n"), "empreinte"); Eq(null, Updater.ParseHash("abc  autre.exe\n"), "empreinte absente");
+        Eq("", UpdateLock.ShowPage("hide:windowsupdate"), "page seule"); Eq("hide:about;sound", UpdateLock.ShowPage("hide:about;windowsupdate-action;sound"), "page parmi d'autres");
+        Eq(null, UpdateLock.ShowPage("hide:about"), "autre page"); Eq(null, UpdateLock.ShowPage("showonly:about"), "showonly"); Eq(null, UpdateLock.ShowPage(null), "pas de page");
+        Eq("D:(A;;CCLC;;;SY)S:(AU;FA;WD;;;WD)", UpdateLock.StripDeny("D:(D;;GA;;;SY)(A;;CCLC;;;SY)S:(AU;FA;WD;;;WD)"), "interdiction"); Eq(null, UpdateLock.StripDeny("D:(A;;CCLC;;;SY)"), "pas d'interdiction");
+        var hosts = "# 0.0.0.0 windowsupdate.com\r\n127.0.0.1 localhost\r\n0.0.0.0 fe2.update.microsoft.com\r\n\t::1  dl.delivery.mp.microsoft.com # x\r\n0.0.0.0 notwindowsupdate.community\r\n0.0.0.0 pub.example";
+        var clean = UpdateLock.CleanHosts(hosts, out int cut);
+        Eq(2, cut, "lignes hosts"); Eq(true, clean.Contains("\n# MAJ 3 Clics : 0.0.0.0 fe2."), "hosts commente"); Eq(true, clean.Contains("\r\n127.0.0.1 localhost\r\n"), "hosts garde"); UpdateLock.CleanHosts(clean, out cut); Eq(0, cut, "hosts deja propre");
+        const string wu = @"Software\Policies\Microsoft\Windows\WindowsUpdate";
+        Func<string, string, int, byte[]> pol = (key, name, val) =>
+        {
+            Func<string, byte[]> u = System.Text.Encoding.Unicode.GetBytes;
+            return u("[" + key + "\0;" + name + "\0;").Concat(BitConverter.GetBytes(4)).Concat(u(";")).Concat(BitConverter.GetBytes(4)).Concat(u(";")).Concat(BitConverter.GetBytes(val)).Concat(u("]")).ToArray();
+        };
+        var head = new byte[] { 0x50, 0x52, 0x65, 0x67, 1, 0, 0, 0 };
+        byte[] keep = pol(@"Software\Policies\Autre", "NoAutoUpdate", 1), three = pol(wu + @"\AU", "AUOptions", 4);
+        var file = head.Concat(keep).Concat(pol(wu + @"\AU", "NoAutoUpdate", 1)).Concat(three).Concat(pol(wu, "DisableWindowsUpdateAccess", 1)).ToArray();
+        var filtered = UpdateLock.PolicyFileFilter(file, UpdateLock.IsBlockingPolicy, out cut);
+        Eq(2, cut, "strategies retirees"); Eq(true, filtered.SequenceEqual(head.Concat(keep).Concat(three)), "strategies gardees");
+        Eq(null, UpdateLock.PolicyFileFilter(file.Take(file.Length - 3).ToArray(), UpdateLock.IsBlockingPolicy, out cut), "fichier coupe");
+        Eq(true, UpdateLock.IsBlockingPolicy(@"SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU", "AUOptions", 2), "prevenir seulement"); Eq(false, UpdateLock.IsBlockingPolicy(@"SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate", "WUServer", ""), "serveur vide");
         Console.WriteLine((n - bad) + "/" + n + " tests OK"); return bad;
     }
 }

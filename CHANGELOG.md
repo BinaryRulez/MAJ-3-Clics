@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.3.0]
+
+- Nouvel écran « Windows Update », par clic droit sur l'icône : il montre ce qui bloque Windows Update, réactive tout, ou désactive tout.
+- Il reconnaît les services désactivés ou verrouillés, les stratégies, la pause, les tâches planifiées, les fichiers renommés, le fichier hosts et le pare-feu.
+- Une recherche dit clairement quand Windows Update est bloqué.
+
 ## [3.2.0]
 
 - Installation en une ligne dans PowerShell.

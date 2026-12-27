@@ -11,7 +11,7 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     outputs:
       version: ${{ steps.package.outputs.version }}
     steps:
@@ -44,6 +44,10 @@ jobs:
         shell: powershell
         timeout-minutes: 5
         run: ./tests/test-install.ps1 -Exe "$pwd\src\bin\Release\net48\MAJ-3-Clics.exe"
+      - name: Block and restore Windows Update
+        shell: powershell
+        timeout-minutes: 20
+        run: ./tests/test-windows-update.ps1 -Exe "$pwd\src\bin\Release\net48\MAJ-3-Clics.exe"
       - name: Package
         id: package
         shell: pwsh

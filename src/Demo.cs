@@ -23,6 +23,22 @@ namespace Maj3Clics
             }
         }
 
+        /// <summary>0 : actif ; 1 : bloqué par autre chose ; 2 : désactivé ici.</summary>
+        public static int UpdateState = 1;
+
+        public static List<Blocker> Blockers()
+        {
+            var list = new List<Blocker>();
+            if (UpdateState > 0)
+            {
+                list.Add(new Blocker("Service Windows Update", "Désactivé"));
+                list.Add(new Blocker("Service Réparateur de Windows Update", "Désactivé"));
+                list.Add(new Blocker("Stratégies de Windows", "NoAutoUpdate"));
+                list.Add(new Blocker("Tâches planifiées", "2 désactivées"));
+            }
+            return list;
+        }
+
         public static IEnumerable<IProvider> Providers()
         {
             var apps = new Fake { Name = "Applications" };

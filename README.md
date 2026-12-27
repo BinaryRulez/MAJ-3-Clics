@@ -26,6 +26,14 @@ Pour relancer une recherche après un premier scan : **Rechercher à nouveau**.
 Windows ne redemande plus « Oui » ensuite : l'appli est dans Program Files et se lance par une tâche planifiée avec les droits administrateur.
 Elle démarre avec Windows, cherche une fois par jour et prévient. Elle n'installe jamais seule.
 
+## Bloquer ou réactiver Windows Update
+
+Clic droit sur l'icône, puis **Windows Update…** : l'écran liste ce qui bloque Windows Update.
+- **Tout réactiver** remet les services, stratégies, tâches et fichiers d'origine, même si un autre outil les a changés. Chaque ancienne valeur est notée dans le journal.
+- **Tout désactiver** arrête les services de Windows Update et interdit les mises à jour, sécurité comprise. Le Microsoft Store peut aussi cesser d'installer des applications.
+
+En ligne de commande, en administrateur : `MAJ-3-Clics.exe --windows-update on`, `off` ou `status`.
+
 ## Sources
 - Windows et pilotes : Windows Update
 - NVIDIA : nvidia.com, signature vérifiée
