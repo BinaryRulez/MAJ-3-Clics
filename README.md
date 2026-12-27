@@ -4,9 +4,22 @@ Met à jour Windows, les pilotes et les applications d'un PC, depuis une icône 
 
 ![La fenêtre de MAJ 3 Clics, avec des données fictives](docs/fenetre.png)
 
-1. Télécharge `MAJ-3-Clics.exe` depuis la [dernière version](https://github.com/BinaryRulez/MAJ-3-Clics/releases/latest), ouvre-le et réponds « Oui » : l'appli s'installe et s'ouvre près de l'horloge.
-2. Clique sur **Rechercher**, puis **Tout mettre à jour**.
-3. Clique sur **Redémarrer le PC** si le bouton le propose.
+## Installer ou mettre à jour
+
+Dans PowerShell :
+
+```powershell
+irm https://github.com/BinaryRulez/MAJ-3-Clics/releases/latest/download/install.ps1 | iex
+```
+
+Ou télécharge `MAJ-3-Clics.exe` depuis la [dernière version](https://github.com/BinaryRulez/MAJ-3-Clics/releases/latest) et ouvre-le. Réponds « Oui » à Windows : l'appli s'installe et s'ouvre près de l'horloge.
+
+MAJ 3 Clics cherche ensuite une nouvelle version de lui-même une fois par jour et propose de l'installer. Clic droit sur l'icône pour la chercher tout de suite ou désactiver cette recherche.
+
+## Utiliser
+
+1. Clique sur **Rechercher**, puis **Tout mettre à jour**.
+2. Clique sur **Redémarrer le PC** si le bouton le propose.
 
 Pour relancer une recherche après un premier scan : **Rechercher à nouveau**.
 

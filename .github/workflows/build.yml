@@ -34,15 +34,26 @@ jobs:
           if-no-files-found: ignore
       - name: Build release
         run: dotnet build src -c Release --no-incremental
+      - name: Build an old version, to test the update
+        run: dotnet build src -c Release --no-incremental -p:Version=0.0.1 -o old
+      - uses: actions/upload-artifact@v4
+        with:
+          name: old
+          path: old/MAJ-3-Clics.exe
+      - name: Install, reinstall, uninstall
+        shell: powershell
+        timeout-minutes: 5
+        run: ./tests/test-install.ps1 -Exe "$pwd\src\bin\Release\net48\MAJ-3-Clics.exe"
       - name: Package
         id: package
         shell: pwsh
         run: |
           New-Item -ItemType Directory dist | Out-Null
-          Copy-Item src/bin/Release/net48/MAJ-3-Clics.exe dist
+          Copy-Item src/bin/Release/net48/MAJ-3-Clics.exe, install.ps1 dist
           $version = [version][Diagnostics.FileVersionInfo]::GetVersionInfo("$pwd/dist/MAJ-3-Clics.exe").FileVersion
           "version=$($version.ToString(3))" >> $env:GITHUB_OUTPUT
-          "$((Get-FileHash dist/MAJ-3-Clics.exe -Algorithm SHA256).Hash.ToLower())  MAJ-3-Clics.exe" | Set-Content dist/SHA256SUMS.txt
+          $sums = Get-ChildItem dist -File | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)" }
+          $sums | Set-Content dist/SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
           name: dist
@@ -68,3 +79,17 @@ jobs:
           if gh release view "v$VERSION" >/dev/null 2>&1; then echo "Already published"; exit 0; fi
           awk -v v="$VERSION" 'index($0, "## [" v "]") == 1 { on = 1; next } on && /^## \[/ { exit } on' CHANGELOG.md > notes.md
           gh release create "v$VERSION" dist/* --target "$GITHUB_SHA" --title "MAJ 3 Clics $VERSION" --notes-file notes.md
+
+  published:
+    needs: release
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: old
+          path: old
+      - name: Install with the published command, then update an old version
+        shell: powershell
+        run: ./tests/test-published.ps1 -Old "$pwd\old\MAJ-3-Clics.exe"

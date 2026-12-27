@@ -60,6 +60,9 @@ static class T
         Eq(false, IntelProvider.IsNewer(off[0].Version, dev[0].Version), "pas de retour en arriere"); Eq(true, IntelProvider.IsNewer(off[1].Version, dev[1].Version), "wifi plus recent");
         Eq(true, IntelProvider.NeedsWindow(off[2]), "bluetooth avec fenetre"); Eq(false, IntelProvider.NeedsWindow(off[1]), "wifi silencieux");
         Eq(false, IntelProvider.Matches(@"PCI\VEN_8086&DEV_2723&SUBSYS_00841234&REV_1A\8086", "VEN_8086&DEV_2723&SUBSYS_*8086"), "etoile limitee au bloc");
+        Eq(new Version(3, 2, 0), Updater.ParseVersion("https://github.com/BinaryRulez/MAJ-3-Clics/releases/tag/v3.2.0"), "version github");
+        Eq(null, Updater.ParseVersion("https://github.com/BinaryRulez/MAJ-3-Clics/releases"), "aucune version"); Eq(null, Updater.ParseVersion(null), "pas d'adresse");
+        Eq("abc", Updater.ParseHash("def  install.ps1\r\nabc  MAJ-3-Clics.exe\r\n"), "empreinte"); Eq(null, Updater.ParseHash("abc  autre.exe\n"), "empreinte absente");
         Console.WriteLine((n - bad) + "/" + n + " tests OK"); return bad;
     }
 }

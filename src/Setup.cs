@@ -22,7 +22,7 @@ namespace Maj3Clics
         const string LogonTask = "MAJ 3 Clics", OpenTask = "MAJ 3 Clics - Ouvrir";
         const string UninstallKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\MAJ-3-Clics";
 
-        static string Folder => Path.Combine(Environment.GetEnvironmentVariable("ProgramW6432") ?? Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), Name);
+        public static string Folder => Path.Combine(Environment.GetEnvironmentVariable("ProgramW6432") ?? Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), Name);
         static string Exe => Path.Combine(Folder, "MAJ-3-Clics.exe");
         static string Current => typeof(Setup).Assembly.Location;
         static string Sys(string exe) => Path.Combine(Environment.SystemDirectory, exe);
@@ -57,13 +57,16 @@ namespace Maj3Clics
             return code;
         }
 
-        public static int Install(bool quiet)
+        /// <summary>Ouvre la copie installée ; sans fenêtre si quiet.</summary>
+        static int Start(bool quiet) => Runner.Run(Sys("schtasks.exe"), "/run /tn \"" + (quiet ? LogonTask : OpenTask) + "\"", 1).ExitCode;
+
+        /// <param name="start">Faux quand le programme qui a demandé l'autorisation ouvrira l'appli lui-même.</param>
+        public static int Install(bool quiet, bool start)
         {
             if (!IsAdmin)
             {
-                if (!Elevate("--install" + (quiet ? " --quiet" : ""), out int code)) return 2;
-                if (code == 0) return Runner.Run(Sys("schtasks.exe"), "/run /tn \"" + OpenTask + "\"", 1).ExitCode;
-                return code;
+                if (!Elevate("--install --no-start" + (quiet ? " --quiet" : ""), out int code)) return 2;
+                return code == 0 ? Start(quiet) : code;
             }
 
             StopRunning();
@@ -84,7 +87,7 @@ namespace Maj3Clics
             }
             RemoveOldVersions();
             Log.Write("Installé dans " + Folder);
-            return 0;
+            return start ? Start(quiet) : 0;
         }
 
         /// <summary>Versions 1 et 2, installées dans le profil. Leurs scores importés étaient une copie : QuickBenchmark garde les siens.</summary>
@@ -104,6 +107,7 @@ namespace Maj3Clics
             foreach (var t in new[] { LogonTask, OpenTask }) Runner.Run(Sys("schtasks.exe"), "/delete /f /tn \"" + t + "\"", 1);
             foreach (var link in Shortcuts) if (File.Exists(link)) File.Delete(link);
             Registry.LocalMachine.DeleteSubKeyTree(UninstallKey, false);
+            Registry.CurrentUser.DeleteSubKeyTree(Updater.SettingsKey, false);
             // Un programme ouvert ne peut pas s'effacer, mais il peut se déplacer.
             if (IsInstalledCopy) File.Move(Exe, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Temp", "MAJ-3-Clics-" + Guid.NewGuid().ToString("N") + ".tmp"));
             RemoveFolder(Folder);
