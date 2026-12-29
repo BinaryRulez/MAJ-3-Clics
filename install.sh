@@ -38,7 +38,7 @@ telecharger() {
     if curl -fsSL "$DEPOT/releases/download/mac-v$v/SHA256SUMS.txt" -o "$TMP/SHA256SUMS.txt" 2>/dev/null; then ok="$v"; break; fi
   done
   [ -n "$ok" ] || echec "Aucune version Mac trouvée sur $DEPOT/releases"
-  echo "▶︎ Téléchargement de $APP_NAME $ok…"
+  echo "▶︎ Téléchargement de $APP_NAME ${ok}…"
   curl -fsSL "$DEPOT/releases/download/mac-v$ok/$ZIP" -o "$TMP/$ZIP" || echec "Téléchargement impossible. Rien n'a été installé."
   (cd "$TMP" && grep "  $ZIP\$" SHA256SUMS.txt > attendu && /usr/bin/shasum -a 256 -c attendu >/dev/null 2>&1) || echec "Fichier abîmé pendant le téléchargement. Rien n'a été installé."
 }
