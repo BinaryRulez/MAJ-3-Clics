@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>fr.maj3clics.mac</string>
+<key>CFBundleName</key><string>MAJ 3 Clics</string>
+<key>CFBundleDisplayName</key><string>MAJ 3 Clics</string>
+<key>CFBundleExecutable</key><string>MAJ 3 Clics</string>
+<key>CFBundleIconFile</key><string>AppIcon</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>1.4.0</string>
+<key>CFBundleVersion</key><string>6</string>
+<key>CFBundleDevelopmentRegion</key><string>fr</string>
+<key>LSMinimumSystemVersion</key><string>26.0</string>
+<key>LSUIElement</key><true/>
+<key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
+<key>NSHumanReadableCopyright</key><string>BinaryRulez, licence MIT</string>
+<key>NSHighResolutionCapable</key><true/>
+<key>NSAppleEventsUsageDescription</key><string>Pour redémarrer le Mac ou vider la corbeille quand tu le demandes.</string>
+</dict></plist>

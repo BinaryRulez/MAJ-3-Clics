@@ -1,0 +1,125 @@
+name: Mac
+
+on:
+  push:
+    branches: [main, 'claude/**']
+    paths: &paths [mac/**, install.sh, .github/workflows/mac.yml]
+  pull_request:
+    paths: *paths
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-26-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: mac
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unit tests
+        run: swiftc -swift-version 5 Sources/Core/*.swift Tests/main.swift -o "$RUNNER_TEMP/tests" && "$RUNNER_TEMP/tests"
+      - name: Build
+        run: ./compiler.sh
+      - name: Real search, nothing installed
+        timeout-minutes: 10
+        run: |
+          MAJ3_ESSAI="$RUNNER_TEMP/essai" "build/MAJ 3 Clics.app/Contents/MacOS/MAJ 3 Clics" --rapport > "$RUNNER_TEMP/rapport.json"
+          jq -r '"phase: " + .phase, (.jobs[] | "\(.title): \(.state) \(.detail)"), (.checks[] | "  \(.title // .id): \(.level) \(.value)")' "$RUNNER_TEMP/rapport.json"
+          jq -e '.phase == "ready" and (.checks | length) > 5 and ([.jobs[] | select(.state == "done")] | length) >= 4' "$RUNNER_TEMP/rapport.json"
+      - name: Window with demo data
+        timeout-minutes: 10
+        run: |
+          DEMO=1 ./compiler.sh
+          Tests/fenetre.sh
+
+  build:
+    needs: test
+    runs-on: macos-26
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.package.outputs.version }}
+    defaults:
+      run:
+        working-directory: mac
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build an old version, to test the update
+        run: |
+          mkdir old dist
+          ARCHS="arm64 x86_64" VERSION=0.0.1 ./compiler.sh
+          ditto -c -k --keepParent "build/MAJ 3 Clics.app" old/MAJ-3-Clics-Mac.zip
+      - name: Build release
+        id: package
+        run: |
+          ARCHS="arm64 x86_64" ./compiler.sh
+          lipo "build/MAJ 3 Clics.app/Contents/MacOS/MAJ 3 Clics" -verify_arch arm64 x86_64
+          ditto -c -k --keepParent "build/MAJ 3 Clics.app" dist/MAJ-3-Clics-Mac.zip
+          (cd dist && shasum -a 256 MAJ-3-Clics-Mac.zip | tee SHA256SUMS.txt)
+          version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Resources/Info.plist)"
+          grep -qF "## [$version]" CHANGELOG.md
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Install, update, reinstall
+        timeout-minutes: 5
+        run: Tests/installation.sh old/MAJ-3-Clics-Mac.zip dist/MAJ-3-Clics-Mac.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-old
+          path: mac/old/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-dist
+          path: mac/dist/
+
+  release:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: mac-dist
+          path: dist
+      - name: Publish if this version is new
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          if gh release view "mac-v$VERSION" >/dev/null 2>&1; then echo "Already published"; exit 0; fi
+          awk -v v="$VERSION" 'index($0, "## [" v "]") == 1 { on = 1; next } on && /^## \[/ { exit } on' mac/CHANGELOG.md > notes.md
+          cat >> notes.md <<'NOTES'
+
+          ---
+          Installer ou mettre à jour, dans le Terminal (macOS 26 ou plus récent) :
+          ```bash
+          curl -fsSL https://raw.githubusercontent.com/BinaryRulez/MAJ-3-Clics/main/install.sh | bash
+          ```
+          NOTES
+          # --latest=false: "releases/latest" must stay on Windows, the installed Windows apps look for their updates there
+          gh release create "mac-v$VERSION" dist/* --latest=false --target "$GITHUB_SHA" --title "MAJ 3 Clics $VERSION pour Mac" --notes-file notes.md
+
+  published:
+    needs: release
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-26-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: mac-old
+          path: old
+      - name: Install with the published command, then update an old version from the app
+        run: mac/Tests/publiee.sh old/MAJ-3-Clics-Mac.zip

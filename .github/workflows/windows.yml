@@ -1,9 +1,11 @@
-name: Build
+name: Windows
 
 on:
   push:
     branches: [main, 'claude/**']
+    paths: &paths [windows/**, install.ps1, .github/workflows/windows.yml]
   pull_request:
+    paths: *paths
 
 permissions:
   contents: read
@@ -12,6 +14,9 @@ jobs:
   build:
     runs-on: windows-latest
     timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: windows
     outputs:
       version: ${{ steps.package.outputs.version }}
     steps:
@@ -30,7 +35,7 @@ jobs:
         if: always()
         with:
           name: screens
-          path: screens/
+          path: windows/screens/
           if-no-files-found: ignore
       - name: Build release
         run: dotnet build src -c Release --no-incremental
@@ -39,7 +44,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: old
-          path: old/MAJ-3-Clics.exe
+          path: windows/old/MAJ-3-Clics.exe
       - name: Install, reinstall, uninstall
         shell: powershell
         timeout-minutes: 5
@@ -53,7 +58,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory dist | Out-Null
-          Copy-Item src/bin/Release/net48/MAJ-3-Clics.exe, install.ps1 dist
+          Copy-Item src/bin/Release/net48/MAJ-3-Clics.exe, ../install.ps1 dist
           $version = [version][Diagnostics.FileVersionInfo]::GetVersionInfo("$pwd/dist/MAJ-3-Clics.exe").FileVersion
           "version=$($version.ToString(3))" >> $env:GITHUB_OUTPUT
           $sums = Get-ChildItem dist -File | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)" }
@@ -61,7 +66,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: dist
-          path: dist/
+          path: windows/dist/
 
   release:
     needs: build
@@ -81,8 +86,9 @@ jobs:
           VERSION: ${{ needs.build.outputs.version }}
         run: |
           if gh release view "v$VERSION" >/dev/null 2>&1; then echo "Already published"; exit 0; fi
-          awk -v v="$VERSION" 'index($0, "## [" v "]") == 1 { on = 1; next } on && /^## \[/ { exit } on' CHANGELOG.md > notes.md
-          gh release create "v$VERSION" dist/* --target "$GITHUB_SHA" --title "MAJ 3 Clics $VERSION" --notes-file notes.md
+          awk -v v="$VERSION" 'index($0, "## [" v "]") == 1 { on = 1; next } on && /^## \[/ { exit } on' windows/CHANGELOG.md > notes.md
+          # --latest: the installed Windows apps look for their updates in "releases/latest"
+          gh release create "v$VERSION" dist/* --latest --target "$GITHUB_SHA" --title "MAJ 3 Clics $VERSION pour Windows" --notes-file notes.md
 
   published:
     needs: release
@@ -96,4 +102,4 @@ jobs:
           path: old
       - name: Install with the published command, then update an old version
         shell: powershell
-        run: ./tests/test-published.ps1 -Old "$pwd\old\MAJ-3-Clics.exe"
+        run: ./windows/tests/test-published.ps1 -Old "$pwd\old\MAJ-3-Clics.exe"

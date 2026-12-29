@@ -1,0 +1,152 @@
+import Foundation
+#if canImport(CryptoKit)
+import CryptoKit
+#endif
+
+/// Remplace une appli par sa nouvelle version, seulement si elle vient du même développeur.
+enum Replace {
+    struct Request { let url: URL; let sha256: String?; let edSignature: String? }
+
+    static func team(_ path: String) -> String? {
+        let r = try? Shell.run("/usr/bin/codesign", ["-dv", "--verbose=2", path], timeout: 60, mergeErrors: true)
+        return parseTeam(r?.out ?? "")
+    }
+    static func parseTeam(_ s: String) -> String? {
+        for l in s.split(separator: "\n") where l.hasPrefix("TeamIdentifier=") {
+            let t = l.dropFirst("TeamIdentifier=".count)
+            return t == "not set" || t.isEmpty ? nil : String(t)
+        }
+        return nil
+    }
+
+    static func install(_ req: Request, over app: InstalledApp, stop: @escaping () -> Bool, _ progress: @escaping Progress) throws -> String {
+        let fm = FileManager.default
+        guard let oldTeam = team(app.path) else { throw Fail("Appli sans signature vérifiable : mets-la à jour depuis son site.") }
+        let tmp = fm.temporaryDirectory.appendingPathComponent("maj3-" + UUID().uuidString)
+        try fm.createDirectory(at: tmp, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        defer { try? fm.removeItem(at: tmp) }
+
+        progress("Téléchargement", 0)
+        let file = try Web.download(req.url, to: tmp, stop: stop) { m, p in progress(m, p < 0 ? -1 : p * 70 / 100) }
+        progress("Vérification du fichier", 72)
+        try check(file, req, app)
+
+        progress("Ouverture du fichier", 76)
+        let box = tmp.appendingPathComponent("contenu")
+        var mount: String?
+        defer { if let m = mount { _ = try? Shell.run("/usr/bin/hdiutil", ["detach", m, "-force"], timeout: 60) } }
+        let root: String
+        switch kind(file) {
+        case .zip:
+            guard try Shell.run("/usr/bin/ditto", ["-x", "-k", file.path, box.path], timeout: 600).ok else { throw Fail("Archive illisible.") }
+            root = box.path
+        case .tar:
+            try fm.createDirectory(at: box, withIntermediateDirectories: true)
+            guard try Shell.run("/usr/bin/tar", ["-xf", file.path, "-C", box.path], timeout: 600).ok else { throw Fail("Archive illisible.") }
+            root = box.path
+        case .pkg:
+            throw Fail("Cette appli s'installe avec un programme à part : ouvre-la pour la mettre à jour.")
+        case .dmg:
+            try fm.createDirectory(at: box, withIntermediateDirectories: true)
+            let r = try Shell.run("/usr/bin/hdiutil", ["attach", file.path, "-nobrowse", "-readonly", "-noautoopen", "-mountrandom", box.path, "-plist"], timeout: 300)
+            mount = mountPoint(r.out)
+            guard let m = mount else { throw Fail("Image disque illisible.") }
+            root = m
+        }
+        guard let fresh = find(root, app.bundleID, 3) else { throw Fail("L'appli attendue n'est pas dans le téléchargement.") }
+
+        progress("Contrôle de la signature", 82)
+        guard try Shell.run("/usr/bin/codesign", ["--verify", "--deep", "--strict", fresh.path], timeout: 300).ok else { throw Fail("Signature invalide, rien n'a été changé.") }
+        guard team(fresh.path) == oldTeam else { throw Fail("Développeur différent, rien n'a été changé.") }
+        guard try Shell.run("/usr/sbin/spctl", ["--assess", "--type", "execute", fresh.path], timeout: 300).ok else { throw Fail("macOS refuse cette version, rien n'a été changé.") }
+        let c = Version.compare(fresh.version, app.version)
+        guard c > 0 || (c == 0 && Version.compare(fresh.build, app.build) > 0) else { throw Fail("Le téléchargement n'est pas plus récent.") }
+        if stop() { throw Fail("Arrêté.") }
+
+        progress("Installation", 90)
+        let dest = URL(fileURLWithPath: app.path)
+        let staged = dest.deletingLastPathComponent().appendingPathComponent(".maj3-" + UUID().uuidString + ".app")
+        defer { try? fm.removeItem(at: staged) }
+        guard try Shell.run("/usr/bin/ditto", [fresh.path, staged.path], timeout: 600).ok else {
+            throw Fail("Pas le droit d'écrire dans ce dossier Applications.")
+        }
+        // L'ancienne version va dans la corbeille : retour arrière possible.
+        let old: URL?
+        do { old = try trash(dest) } catch { Log.write("Corbeille : \(error)"); throw Fail(permission) }
+        do { try fm.moveItem(at: staged, to: dest) }
+        catch {
+            if let o = old { try? fm.moveItem(at: o, to: dest) }
+            throw Fail("Remplacement impossible, l'ancienne version est remise.")
+        }
+        guard let now = InstalledApp.read(dest.path), Version.compare(now.version, fresh.version) == 0 else { throw Fail("La version installée ne correspond pas.") }
+        return now.version
+    }
+    static let permission = "Autorise MAJ 3 Clics dans Réglages, Gestion des apps, puis relance."
+
+    static func sha256(_ file: URL) throws -> String {
+        #if canImport(CryptoKit)
+        var h = SHA256(); let f = try FileHandle(forReadingFrom: file); defer { try? f.close() }
+        while true { let d = f.readData(ofLength: 1 << 20); if d.isEmpty { break }; h.update(data: d) }
+        return h.finalize().map { String(format: "%02x", $0) }.joined()
+        #else
+        throw Fail("macOS seulement")
+        #endif
+    }
+    /// Met à la corbeille et rend le nouvel emplacement, pour pouvoir revenir en arrière.
+    static func trash(_ u: URL) throws -> URL? {
+        #if os(macOS)
+        var o: NSURL?
+        try FileManager.default.trashItem(at: u, resultingItemURL: &o)
+        return o as URL?
+        #else
+        throw Fail("macOS seulement")
+        #endif
+    }
+
+    static func check(_ file: URL, _ req: Request, _ app: InstalledApp) throws {
+        #if canImport(CryptoKit)
+        if let want = req.sha256 {
+            guard try sha256(file) == want.lowercased() else { throw Fail("Empreinte différente, fichier refusé.") }
+        }
+        if let k = app.edKey, req.sha256 == nil {
+            guard let sig = req.edSignature.flatMap({ Data(base64Encoded: $0) }), let kd = Data(base64Encoded: k),
+                  let pub = try? Curve25519.Signing.PublicKey(rawRepresentation: kd),
+                  pub.isValidSignature(sig, for: try Data(contentsOf: file, options: .mappedIfSafe)) else { throw Fail("Signature du flux invalide, fichier refusé.") }
+        }
+        #endif
+    }
+
+    enum Kind { case zip, tar, pkg, dmg }
+    static func kind(_ f: URL) -> Kind {
+        guard let h = try? FileHandle(forReadingFrom: f) else { return .dmg }
+        defer { try? h.close() }
+        let b = [UInt8](h.readData(ofLength: 300))
+        if b.starts(with: [0x50, 0x4B]) { return .zip }
+        if b.starts(with: Array("xar!".utf8)) { return .pkg }
+        if b.starts(with: [0x1F, 0x8B]) || b.starts(with: [0xFD, 0x37, 0x7A]) { return .tar }
+        // bzip2 : aussi le début de vieux dmg UDBZ ; hdiutil tranche, ces dmg ont la fin « koly ».
+        if b.starts(with: Array("BZh".utf8)) {
+            if let n = try? h.seekToEnd(), n > 512 { try? h.seek(toOffset: n - 512); if h.readData(ofLength: 4) == Data("koly".utf8) { return .dmg } }
+            return .tar
+        }
+        return .dmg
+    }
+
+    static func mountPoint(_ plist: String) -> String? {
+        // Une licence peut précéder le plist.
+        guard let s = plist.range(of: "<?xml"), let o = try? PropertyListSerialization.propertyList(from: Data(plist[s.lowerBound...].utf8), options: [], format: nil),
+              let e = (o as? [String: Any])?["system-entities"] as? [[String: Any]] else { return nil }
+        return e.compactMap { $0["mount-point"] as? String }.first
+    }
+
+    static func find(_ dir: String, _ id: String, _ depth: Int) -> InstalledApp? {
+        let fm = FileManager.default
+        let names = ((try? fm.contentsOfDirectory(atPath: dir)) ?? []).filter { !$0.hasPrefix(".") }
+        for n in names where n.hasSuffix(".app") { if let a = InstalledApp.read(dir + "/" + n), a.bundleID == id { return a } }
+        guard depth > 0 else { return nil }
+        for n in names where !n.hasSuffix(".app") && (try? fm.destinationOfSymbolicLink(atPath: dir + "/" + n)) == nil {
+            if let a = find(dir + "/" + n, id, depth - 1) { return a }
+        }
+        return nil
+    }
+}

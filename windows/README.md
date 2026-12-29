@@ -1,0 +1,56 @@
+# MAJ 3 Clics pour Windows
+
+Met à jour Windows, les pilotes et les applications d'un PC, depuis une icône près de l'horloge. [Nouveautés](CHANGELOG.md).
+
+![La fenêtre de MAJ 3 Clics, avec des données fictives](docs/fenetre.png)
+
+## Installer ou mettre à jour
+
+Dans PowerShell :
+
+```powershell
+irm https://github.com/BinaryRulez/MAJ-3-Clics/releases/latest/download/install.ps1 | iex
+```
+
+Ou télécharge `MAJ-3-Clics.exe` depuis la [dernière version](https://github.com/BinaryRulez/MAJ-3-Clics/releases/latest) et ouvre-le. Réponds « Oui » à Windows : l'appli s'installe et s'ouvre près de l'horloge.
+
+MAJ 3 Clics cherche ensuite une nouvelle version de lui-même une fois par jour et propose de l'installer. Clic droit sur l'icône pour la chercher tout de suite ou désactiver cette recherche.
+
+## Utiliser
+
+1. Clique sur **Rechercher**, puis **Tout mettre à jour**.
+2. Clique sur **Redémarrer le PC** si le bouton le propose.
+
+Pour relancer une recherche après un premier scan : **Rechercher à nouveau**.
+
+Windows ne redemande plus « Oui » ensuite : l'appli est dans Program Files et se lance par une tâche planifiée avec les droits administrateur.
+Elle démarre avec Windows, cherche une fois par jour et prévient. Elle n'installe jamais seule.
+
+## Bloquer ou réactiver Windows Update
+
+Clic droit sur l'icône, puis **Windows Update…** : l'écran liste ce qui bloque Windows Update.
+- **Tout réactiver** remet les services, stratégies, tâches et fichiers d'origine, même si un autre outil les a changés. Chaque ancienne valeur est notée dans le journal.
+- **Tout désactiver** arrête les services de Windows Update et interdit les mises à jour, sécurité comprise. Le Microsoft Store peut aussi cesser d'installer des applications.
+
+En ligne de commande, en administrateur : `MAJ-3-Clics.exe --windows-update on`, `off` ou `status`.
+
+## Sources
+- Windows et pilotes : Windows Update
+- NVIDIA : nvidia.com, signature vérifiée
+- Intel graphique, Wi-Fi et Bluetooth : intel.com, empreinte et signature vérifiées
+- Applications : winget et Microsoft Store
+
+## Au choix, désactivés d'office
+- BIOS
+- Bluetooth Intel avant la version 24.50, dont l'installeur ouvre une fenêtre
+- Nouvelle version de Windows et mises à jour facultatives
+
+Journal : `C:\ProgramData\MAJ-3-Clics\journal.txt`. Désinstallation : Paramètres, Applications.
+
+## Compiler
+
+Depuis ce dossier : `dotnet build src -c Release` (cible .NET Framework 4.8). `-p:Demo=1` : données fictives.
+
+Tests : `dotnet run --project tests`.
+
+Une nouvelle version (étiquette `vX.Y.Z`) est publiée automatiquement quand `<Version>` change dans `src/Maj3Clics.csproj` sur `main`. Ses notes viennent de `CHANGELOG.md`.

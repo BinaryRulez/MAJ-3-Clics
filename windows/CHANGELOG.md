@@ -1,4 +1,4 @@
-# Changelog
+# Changelog, version Windows
 
 ## [3.4.0]
 
