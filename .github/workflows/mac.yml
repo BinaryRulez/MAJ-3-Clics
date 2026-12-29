@@ -11,12 +11,9 @@ permissions:
   contents: read
 
 jobs:
-  test:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-26, macos-26-intel]
-    runs-on: ${{ matrix.os }}
+  # No window here: on this runner the icon service of macOS never answers and every window waits for it.
+  intel:
+    runs-on: macos-26-intel
     timeout-minutes: 30
     defaults:
       run:
@@ -34,20 +31,8 @@ jobs:
           jq -r '"phase: " + .phase, (.jobs[] | "\(.title): \(.state) \(.detail)"), (.checks[] | "  \(.title // .id): \(.level) \(.value)")' "$RUNNER_TEMP/rapport.json"
           jq -e '.phase == "ready" and (.checks | length) > 5 and ([.jobs[] | select(.state == "done")] | length) >= 4' "$RUNNER_TEMP/rapport.json"
 
-  # Apple silicon only: on the Intel runner, the icon service of macOS never answers and every window waits for it
-  window:
-    runs-on: macos-26
-    timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: mac
-    steps:
-      - uses: actions/checkout@v4
-      - name: Window with demo data
-        run: DEMO=1 ./compiler.sh && Tests/fenetre.sh
-
+  # A single job for everything on Apple silicon: these runners can take a long time to get.
   build:
-    needs: [test, window]
     runs-on: macos-26
     timeout-minutes: 30
     outputs:
@@ -57,6 +42,18 @@ jobs:
         working-directory: mac
     steps:
       - uses: actions/checkout@v4
+      - name: Unit tests
+        run: swiftc -swift-version 5 Sources/Core/*.swift Tests/main.swift -o "$RUNNER_TEMP/tests" && "$RUNNER_TEMP/tests"
+      - name: Build
+        run: ./compiler.sh
+      - name: Real search, nothing installed
+        timeout-minutes: 10
+        run: |
+          MAJ3_ESSAI="$RUNNER_TEMP/essai" "build/MAJ 3 Clics.app/Contents/MacOS/MAJ 3 Clics" --rapport > "$RUNNER_TEMP/rapport.json"
+          jq -r '"phase: " + .phase, (.jobs[] | "\(.title): \(.state) \(.detail)"), (.checks[] | "  \(.title // .id): \(.level) \(.value)")' "$RUNNER_TEMP/rapport.json"
+          jq -e '.phase == "ready" and (.checks | length) > 5 and ([.jobs[] | select(.state == "done")] | length) >= 4' "$RUNNER_TEMP/rapport.json"
+      - name: Window with demo data
+        run: DEMO=1 ./compiler.sh && Tests/fenetre.sh
       - name: Build an old version, to test the update
         run: |
           mkdir old dist
@@ -85,7 +82,7 @@ jobs:
           path: mac/dist/
 
   release:
-    needs: build
+    needs: [intel, build]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
