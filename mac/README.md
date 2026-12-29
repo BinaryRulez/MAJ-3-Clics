@@ -2,6 +2,8 @@
 
 Met à jour macOS et les applis, contrôle la santé du Mac et le remet en forme, depuis une icône dans la barre des menus. [Nouveautés](CHANGELOG.md).
 
+![La fenêtre de MAJ 3 Clics, avec des données fictives](docs/fenetre.png)
+
 ## Installer ou mettre à jour
 
 Il faut macOS 26 ou plus récent. Dans le Terminal :

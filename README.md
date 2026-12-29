@@ -24,6 +24,8 @@ curl -fsSL https://raw.githubusercontent.com/BinaryRulez/MAJ-3-Clics/main/instal
 
 macOS, App Store et applications, plus la santé du Mac et son optimisation. [Mode d'emploi](mac/README.md) · [Nouveautés](mac/CHANGELOG.md)
 
+![MAJ 3 Clics sur Mac, avec des données fictives](mac/docs/fenetre.png)
+
 ## Dans ce dépôt
 
 - [`windows/`](windows) : code source de la version Windows (C#). Versions `vX.Y.Z`.

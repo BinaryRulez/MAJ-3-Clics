@@ -34,12 +34,9 @@ jobs:
           jq -r '"phase: " + .phase, (.jobs[] | "\(.title): \(.state) \(.detail)"), (.checks[] | "  \(.title // .id): \(.level) \(.value)")' "$RUNNER_TEMP/rapport.json"
           jq -e '.phase == "ready" and (.checks | length) > 5 and ([.jobs[] | select(.state == "done")] | length) >= 4' "$RUNNER_TEMP/rapport.json"
 
+  # Apple silicon only: on the Intel runner, the icon service of macOS never answers and every window waits for it
   window:
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-26, macos-26-intel]
+    runs-on: macos-26
     timeout-minutes: 15
     defaults:
       run:
@@ -119,11 +116,7 @@ jobs:
 
   published:
     needs: release
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-26, macos-26-intel]
-    runs-on: ${{ matrix.os }}
+    runs-on: macos-26
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
