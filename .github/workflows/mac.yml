@@ -33,14 +33,24 @@ jobs:
           MAJ3_ESSAI="$RUNNER_TEMP/essai" "build/MAJ 3 Clics.app/Contents/MacOS/MAJ 3 Clics" --rapport > "$RUNNER_TEMP/rapport.json"
           jq -r '"phase: " + .phase, (.jobs[] | "\(.title): \(.state) \(.detail)"), (.checks[] | "  \(.title // .id): \(.level) \(.value)")' "$RUNNER_TEMP/rapport.json"
           jq -e '.phase == "ready" and (.checks | length) > 5 and ([.jobs[] | select(.state == "done")] | length) >= 4' "$RUNNER_TEMP/rapport.json"
+
+  window:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-26-intel]
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: mac
+    steps:
+      - uses: actions/checkout@v4
       - name: Window with demo data
-        timeout-minutes: 10
-        run: |
-          DEMO=1 ./compiler.sh
-          Tests/fenetre.sh
+        run: DEMO=1 ./compiler.sh && Tests/fenetre.sh
 
   build:
-    needs: test
+    needs: [test, window]
     runs-on: macos-26
     timeout-minutes: 30
     outputs:

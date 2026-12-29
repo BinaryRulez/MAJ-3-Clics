@@ -5,9 +5,10 @@ cd "$(dirname "$0")/.."
 D="$(mktemp -d)"
 MAJ3_ESSAI="$D" "build/MAJ 3 Clics.app/Contents/MacOS/MAJ 3 Clics" & P=$!
 trap 'kill $P 2>/dev/null || true' EXIT
-for _ in $(seq 1 120); do grep -q "Homebrew : git" "$D/journal.txt" 2>/dev/null && break; sleep 1; done
-sleep 25
+for _ in $(seq 1 60); do grep -q "Homebrew : git" "$D/journal.txt" 2>/dev/null && break; sleep 1; done
 kill -0 $P || { echo "ÉCHEC : l'appli s'est arrêtée"; exit 1; }
+[ -f "$D/journal.txt" ] || { echo "ÉCHEC : la recherche n'a pas commencé"; sample $P 1 2>/dev/null | head -80; exit 1; }
+sleep 20
 cat "$D/journal.txt"
 cat > "$D/id.swift" <<'S'
 import CoreGraphics
