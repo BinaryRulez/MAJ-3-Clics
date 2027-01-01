@@ -35,7 +35,7 @@ namespace Maj3Clics
         {
             if (UpdateLock.ServiceOff) throw new InvalidOperationException("Windows Update est désactivé");
             try { return Search(); }
-            catch (Exception ex) when (UpdateLock.Find().Count > 0)
+            catch (Exception ex) when (UpdateLock.CountBlocked(UpdateLock.Snapshot()) > 0)
             {
                 Log.Write("Windows Update bloqué : " + ex);
                 throw new InvalidOperationException("Windows Update est bloqué");

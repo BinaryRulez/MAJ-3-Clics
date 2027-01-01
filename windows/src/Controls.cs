@@ -74,7 +74,7 @@ namespace Maj3Clics
         {
             var g = e.Graphics;
             Theme.Smooth(g);
-            g.Clear(Theme.Back);
+            g.Clear(BackColor);
             var r = new RectangleF(1, 1, Width - 2, Height - 2);
             Color a = From, b = To, ink = Ink;
             if (Quiet || !Enabled) { a = b = _hover && Enabled ? Theme.CardHover : Theme.Card; ink = Enabled ? Theme.Text : Theme.Dim; }

@@ -3,6 +3,7 @@ using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -34,7 +35,7 @@ namespace Maj3Clics
                 if (has("--uninstall")) return Setup.Uninstall(has("--quiet"));
                 if (has("--update")) return Update();
                 int wu = Array.FindIndex(args, a => a.StartsWith("--windows-update", StringComparison.OrdinalIgnoreCase));
-                if (wu >= 0) return WindowsUpdate(args[wu], args.Length > wu + 1 ? args[wu + 1] : "");
+                if (wu >= 0) return WindowsUpdate(args[wu], args.Length > wu + 1 ? args[wu + 1] : "", ValueOf(args, "--user"), ValueOf(args, "--only")?.Split(','));
                 if (has("--tray") || has("--show")) return Run(has("--show"));
                 // Double-clic : l'appli installée s'ouvre par sa tâche, sans nouvelle question de Windows.
                 return Setup.IsInstalledCopy ? Setup.OpenInstalled() : Setup.Install(false, true);
@@ -56,14 +57,27 @@ namespace Maj3Clics
             return 0;
         }
 
-        /// <summary>« --windows-update on|off|status », en administrateur. « status » rend le nombre de blocages.</summary>
-        static int WindowsUpdate(string option, string what)
+        static string ValueOf(string[] args, string option)
         {
-            if (option.EndsWith("-system", StringComparison.OrdinalIgnoreCase)) return UpdateLock.RunSystemPart(what == "on");
-            if (what == "status") return UpdateLock.LogState("État");
-            if (what != "on" && what != "off") return 1;
-            UpdateLock.Apply(what == "on");
-            return 0;
+            int i = Array.FindIndex(args, a => a.Equals(option, StringComparison.OrdinalIgnoreCase));
+            return i >= 0 && i + 1 < args.Length ? args[i + 1] : null;
+        }
+
+        /// <summary>
+        /// « --windows-update on|off|status », en administrateur. « --only a,b » limite « on » et « off » à ces éléments.
+        /// « status » écrit l'état et rend le nombre de blocages. Les autres rendent 0, 10 (redémarrer pour finir) ou 11 (incomplet).
+        /// </summary>
+        static int WindowsUpdate(string option, string what, string user, string[] only)
+        {
+            if (user != null && Regex.IsMatch(user, @"^S-1(-\d+)+$")) UpdateLock.UserSid = user;
+            if (option.EndsWith("-system", StringComparison.OrdinalIgnoreCase)) return UpdateLock.RunSystemPart(what == "on", only);
+            if (what == "status")
+            {
+                var parts = UpdateLock.Snapshot();
+                foreach (var p in parts) Console.WriteLine($"{p.Health,-8} {p.Id,-17} {p.Detail}");
+                return UpdateLock.CountBlocked(parts);
+            }
+            return what == "on" || what == "off" ? UpdateLock.Apply(what == "on", only) : 1;
         }
 
         static int Run(bool show)
@@ -115,7 +129,8 @@ namespace Maj3Clics
             menu.Items.Add("Ouvrir MAJ 3 Clics", null, (s, e) => _window.BringUp()).Font = new Font(menu.Font, FontStyle.Bold);
             menu.Items.Add(_search = new ToolStripMenuItem("Rechercher", null, (s, e) => { _window.BringUp(); _window.StartSearch(); }));
             menu.Items.Add(_install = new ToolStripMenuItem("Tout mettre à jour", null, (s, e) => { _window.BringUp(); _window.StartInstall(); }) { Enabled = false });
-            menu.Items.Add("Windows Update…", null, (s, e) => OpenWindowsUpdate());
+            var windowsUpdate = menu.Items.Add("Windows Update…", null, (s, e) => OpenWindowsUpdate());
+            menu.Opening += (s, e) => windowsUpdate.Text = UpdateLock.LooksBlocked ? "Windows Update (bloqué)…" : "Windows Update…";
             menu.Items.Add(new ToolStripSeparator());
             _updates.AddTo(menu.Items);
             var daily = new ToolStripMenuItem("La rechercher chaque jour") { Checked = Updater.Daily, CheckOnClick = true };

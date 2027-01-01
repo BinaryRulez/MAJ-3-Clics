@@ -46,3 +46,21 @@ try {
     'Window OK'
 }
 finally { Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue }
+
+# The Windows Update screen: restore one item, then everything.
+function Show-Shot([string]$Name) { Shot $Name; Write-Host "PICTURE $($Name -replace '\W') $([Convert]::ToBase64String([IO.File]::ReadAllBytes("$pwd\screens\$Name.png")))" }
+function Wait-Gone([string]$Pattern) { for ($i = 0; $i -lt 100; $i++) { if (-not (Find $Pattern)) { return }; Start-Sleep -Milliseconds 200 }; Shot 'failure'; throw "Still there: $Pattern" }
+$app = Start-Process $Exe '--windows-update' -PassThru
+try {
+    Wait '^R.tablir, Windows Update$' | Out-Null; Start-Sleep 1; Show-Shot '4-blocked'
+    Click '^R.tablir, Windows Update$'
+    Wait '^Bloquer, Windows Update$' | Out-Null
+    if (-not (Find '^R.tablir, Strat')) { throw 'Restoring one item restored another' }
+    Click '^Tout r.tablir$'
+    Wait '^Bloquer, Strat' | Out-Null
+    Wait-Gone '^Tout r.tablir$'
+    if (-not (Find '^Tout bloquer$')) { throw 'No button to block' }
+    Start-Sleep 1; Show-Shot '5-good'
+    'Windows Update screen OK'
+}
+finally { Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue }
