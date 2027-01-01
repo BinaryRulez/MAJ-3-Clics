@@ -1,0 +1,63 @@
+name: Windows, long tests
+
+# The window with made-up updates, and Windows Update blocked then repaired for real.
+# They run beside the quick tests, on every pull request. A release does not wait for them.
+
+on:
+  pull_request:
+    paths: [windows/**, .github/workflows/windows*.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-long-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: windows
+
+jobs:
+  window:
+    name: Window
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Build demo
+        run: dotnet build src -c Release -p:Demo=1 -o demo
+      - name: Search, search again, install, search again
+        shell: powershell
+        timeout-minutes: 5
+        run: ./tests/test-window.ps1 -Exe "$pwd\demo\MAJ-3-Clics.exe"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens
+          path: windows/screens/
+          if-no-files-found: ignore
+
+  windows-update:
+    name: Windows Update
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Build
+        run: dotnet build src -c Release
+      - name: Block and restore Windows Update
+        shell: powershell
+        timeout-minutes: 20
+        run: ./tests/test-windows-update.ps1 -Exe "$pwd\src\bin\Release\net48\MAJ-3-Clics.exe"
