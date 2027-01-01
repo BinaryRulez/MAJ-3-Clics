@@ -1,20 +1,21 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace Maj3Clics
 {
-    /// <summary>L'écran Windows Update : ce qui le bloque, tout réactiver, tout désactiver.</summary>
+    /// <summary>L'écran Windows Update : l'état de chaque élément, le blocage et le rétablissement, en entier ou un par un.</summary>
     sealed class UpdateWindow : Flyout
     {
-        const int W = 480, H = 600, Pad = 24;
-        readonly PillButton _on = new PillButton { Text = "Tout réactiver", AccessibleName = "Tout réactiver" }, _off = new PillButton { Text = "Tout désactiver", AccessibleName = "Tout désactiver", Quiet = true };
-        readonly CardList _list = new CardList { Locked = true, AccessibleName = "Blocages trouvés" };
-        readonly LinkLabel _journal = new LinkLabel();
-        readonly Font _headline = Theme.Font(24, FontStyle.Regular, true), _text = Theme.Font(13.5f);
+        const int W = 560, H = 740, Pad = 24;
+        readonly PillButton _restore = new PillButton { Text = "Tout rétablir", AccessibleName = "Tout rétablir" }, _block = new PillButton { Text = "Tout bloquer", AccessibleName = "Tout bloquer", Quiet = true };
+        readonly Panel _list = new Panel { AutoScroll = true, BackColor = Theme.Back, AccessibleName = "État de Windows Update" };
+        readonly LinkLabel _again = new LinkLabel(), _journal = new LinkLabel();
+        readonly Font _headline = Theme.Font(24, FontStyle.Regular, true), _text = Theme.Font(13.5f), _title = Theme.Font(14.5f, FontStyle.Regular, true), _small = Theme.Font(12.5f);
         string _head = "", _detail = "";
         Color _ink = Theme.Text;
         bool _checking;
@@ -26,94 +27,179 @@ namespace Maj3Clics
 
         public UpdateWindow(Icon icon) : base(icon, "Windows Update", W, H)
         {
-            int w = ClientSize.Width - 2 * Theme.S(Pad);
-            _on.Bounds = _off.Bounds = new Rectangle(Theme.S(Pad), Theme.S(146), w, Theme.S(54));
-            _on.Font = _off.Font = Theme.Font(17, FontStyle.Regular, true);
-            _journal.Text = "Journal"; _journal.Font = Theme.Font(12.5f); _journal.AutoSize = true;
-            _journal.LinkColor = Theme.Dim; _journal.ActiveLinkColor = Theme.Text; _journal.LinkBehavior = LinkBehavior.HoverUnderline;
-            _journal.Location = new Point(Theme.S(Pad), ClientSize.Height - Theme.S(34));
-            _journal.LinkClicked += (s, e) => MainWindow.Open(Log.FilePath);
-            Controls.AddRange(new Control[] { _on, _off, _list, _journal });
+            _restore.Font = _block.Font = Theme.Font(16, FontStyle.Regular, true);
+            int top = Theme.S(206), foot = ClientSize.Height - Theme.S(34);
+            _list.Bounds = new Rectangle(Theme.S(Pad), top, ClientSize.Width - Theme.S(Pad + 6), ClientSize.Height - Theme.S(48) - top);
+            _list.HandleCreated += (s, e) => Native.DarkScrollBar(_list.Handle);
+            Link(_again, "Vérifier à nouveau", Theme.S(Pad), foot, Check);
+            Link(_journal, "Journal", Theme.S(Pad + 150), foot, () => MainWindow.Open(Log.FilePath));
+            Controls.AddRange(new Control[] { _restore, _block, _list, _again, _journal });
             FirstFocus = _list;
-            _on.Click += (s, e) => Change(true);
-            _off.Click += (s, e) => Change(false);
-            Say("Vérification…", "", Theme.Text); Arrange(false, false);
+            _restore.Click += (s, e) => Change(true, null);
+            _block.Click += (s, e) => Change(false, null);
+            Arrange(false, false);
+        }
+
+        void Link(LinkLabel link, string text, int x, int y, Action click)
+        {
+            link.Text = text; link.Font = _small; link.AutoSize = true; link.Location = new Point(x, y);
+            link.LinkColor = Theme.Dim; link.ActiveLinkColor = Theme.Text; link.DisabledLinkColor = Theme.Line; link.LinkBehavior = LinkBehavior.HoverUnderline;
+            link.LinkClicked += (s, e) => click();
         }
 
         void Say(string head, string detail, Color ink) { _head = head; _detail = detail; _ink = ink; Invalidate(); }
 
-        void Arrange(bool on, bool off)
+        void Arrange(bool restore, bool block)
         {
-            _on.Visible = on; _off.Visible = off;
-            int second = Theme.S(on && off ? 210 : 146);
-            _off.Bounds = new Rectangle(_on.Left, second, _on.Width, _on.Height);
-            int top = Theme.S(on && off ? 284 : 220);
-            _list.Bounds = new Rectangle(_on.Left, top, _on.Width, ClientSize.Height - Theme.S(48) - top);
+            int x = Theme.S(Pad), y = Theme.S(140), h = Theme.S(48), w = ClientSize.Width - 2 * x, gap = Theme.S(12), half = (w - gap) / 2;
+            bool both = restore && block;
+            _restore.Bounds = new Rectangle(x, y, both ? half : w, h);
+            _block.Bounds = new Rectangle(both ? x + half + gap : x, y, both ? half : w, h);
+            _restore.Visible = restore; _block.Visible = block;
+        }
+
+        void Lock(bool on)
+        {
+            _restore.Enabled = _block.Enabled = _again.Enabled = !on;
+            foreach (var r in _list.Controls.OfType<Row>()) r.Enabled = !on;
         }
 
         public async void Check()
         {
             if (Changing || _checking) return;
-            _checking = true;
-            Say("Vérification…", "Services, stratégies, tâches, fichiers et pare-feu.", Theme.Text); Arrange(false, false);
-            _list.EmptyText = ""; _list.SetRows(new List<Entry>());
-            try { await Refresh(null); }
-            finally { _checking = false; }
+            _checking = true; Lock(true);
+            Say("Vérification…", "Services, réglages, tâches, fichiers et réseau.", Theme.Text);
+            try { await ShowState(false); }
+            finally { _checking = false; Lock(false); }
         }
 
-        /// <param name="asked">Ce que l'utilisateur vient de demander, ou null.</param>
-        async Task Refresh(bool? asked, bool reboot = false)
+        async Task<List<UpdatePart>> ShowState(bool reboot)
         {
-            List<Blocker> found = null; bool off = false;
-            await Task.Run(() => { found = UpdateLock.Find(); off = UpdateLock.FullyOff(); });
-            _list.EmptyText = found.Count == 0 ? "Rien ne bloque Windows Update sur ce PC." : "";
-            _list.SetRows(found.Select(b => new Entry(null, new UpdateItem { Group = "Windows", Title = b.Title, Note = b.Detail, Installable = false })).ToList());
-            string count = found.Count + (found.Count > 1 ? " blocages trouvés" : " blocage trouvé");
-            string later = "Redémarre le PC pour terminer.";
-            if (found.Count == 0) Say("Windows Update est actif", reboot ? later : "Aucun blocage trouvé.", reboot ? Theme.Amber : Theme.Green);
-            else if (off) Say("Windows Update est désactivé", reboot ? later : "Plus aucune mise à jour de Windows, sécurité comprise.", Theme.Amber);
-            else if (asked == true) Say("Encore bloqué", (found.Count > 1 ? found.Count + " blocages restent" : "Un blocage reste") + (reboot ? ". Redémarre, puis réessaie." : ", voir la liste et le journal."), Theme.Red);
-            else if (asked == false) Say("Désactivé en partie", reboot ? later : "Certains réglages ont résisté, voir le journal.", Theme.Amber);
-            else Say("Windows Update est bloqué", count + ".", Theme.Amber);
-            Arrange(found.Count > 0, !off);
+            var parts = await Task.Run(() => UpdateLock.Snapshot());
+            Fill(parts);
+            int blocked = UpdateLock.CountBlocked(parts), others = parts.Count(p => p.Health != Health.Good) - blocked;
+            bool all = UpdateLock.FullyBlocked(parts);
+            string after = reboot ? "Redémarre le PC pour terminer." : null;
+            if (all) Say("Les mises à jour sont bloquées", after ?? "Plus aucune mise à jour de Windows, sécurité comprise.", Theme.Red);
+            else if (blocked > 0) Say("Windows Update est entravé", after ?? "Éléments bloqués : " + blocked + ".", Theme.Amber);
+            else Say("Windows peut se mettre à jour", after ?? (others > 0 ? "Rien ne bloque, points à vérifier : " + others + "." : "Rien ne s'y oppose."), others > 0 || reboot ? Theme.Amber : Theme.Green);
+            Arrange(parts.Any(p => p.Restorable), !all);
+            return parts;
         }
 
-        async void Change(bool enable)
+        /// <param name="ids">Les éléments à changer, ou null pour tous.</param>
+        async void Change(bool enable, string[] ids)
         {
             if (Changing || _checking) return;
             if (Elsewhere()) { _detail = "Attends la fin du travail en cours dans l'autre écran."; Invalidate(); return; }
             if (!enable && MessageBox.Show(this,
-                "Windows ne recevra plus aucune mise à jour, même de sécurité.\n\nLe Microsoft Store et MAJ 3 Clics ne pourront plus installer ce qui passe par Windows Update.\n\nTu pourras tout réactiver ici. Continuer ?",
+                "Windows ne recevra plus aucune mise à jour, même de sécurité.\n\nLe Microsoft Store et MAJ 3 Clics ne pourront plus installer ce qui passe par Windows Update.\n\nTu pourras tout rétablir ici. Continuer ?",
                 Text, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
-            Changing = true;
-            _on.Enabled = _off.Enabled = false;
-            Say(enable ? "Réactivation…" : "Désactivation…", "Compte jusqu'à deux minutes.", Theme.Text);
+            Changing = true; Lock(true);
+            Say(enable ? "Rétablissement…" : "Blocage…", "Compte jusqu'à deux minutes.", Theme.Text);
             try
             {
-                bool reboot = await Task.Run(() => UpdateLock.Apply(enable));
-                await Refresh(enable, reboot);
+                int code = await Task.Run(() => UpdateLock.Apply(enable, ids));
+                var parts = await ShowState(code == UpdateLock.RebootCode);
+                if (code == UpdateLock.IncompleteCode)
+                    Say("Changement incomplet", "Éléments qui ont résisté : " + parts.Count(p => UpdateLock.Resisted(p, enable, ids)) + ". Le détail est dans le journal.", Theme.Red);
             }
             catch (Exception ex)
             {
                 Log.Write("Windows Update : " + ex);
-                await Refresh(null);
+                await ShowState(false);
                 Say("Changement impossible", Engine.Reason(ex), Theme.Red);
             }
-            finally { Changing = false; _on.Enabled = _off.Enabled = true; }
+            finally { Changing = false; Lock(false); }
+        }
+
+        void Fill(List<UpdatePart> parts)
+        {
+            int scroll = -_list.AutoScrollPosition.Y;
+            _list.SuspendLayout();
+            foreach (var c in _list.Controls.Cast<Control>().ToList()) c.Dispose();
+            _list.AutoScrollPosition = Point.Empty;
+            int y = 0, w = ClientSize.Width - 2 * Theme.S(Pad);
+            foreach (var section in parts.GroupBy(p => p.Section))
+            {
+                _list.Controls.Add(new Label { Text = section.Key, Font = _small, ForeColor = Theme.Dim, Bounds = new Rectangle(0, y + Theme.S(4), w, Theme.S(22)) });
+                y += Theme.S(30);
+                foreach (var p in section)
+                {
+                    _list.Controls.Add(new Row(this, p) { Bounds = new Rectangle(0, y, w, Theme.S(58)) });
+                    y += Theme.S(64);
+                }
+            }
+            _list.ResumeLayout();
+            _list.AutoScrollPosition = new Point(0, scroll);
         }
 
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
             int w = ClientSize.Width - 2 * Theme.S(Pad);
-            Theme.Write(e.Graphics, _head, _headline, _ink, new Rectangle(Theme.S(Pad), Theme.S(64), w, Theme.S(34)), TextFormatFlags.HorizontalCenter);
-            Theme.Write(e.Graphics, _detail, _text, Theme.Dim, new Rectangle(Theme.S(Pad), Theme.S(102), w, Theme.S(24)), TextFormatFlags.HorizontalCenter);
+            Theme.Write(e.Graphics, _head, _headline, _ink, new Rectangle(Theme.S(Pad), Theme.S(60), w, Theme.S(34)), TextFormatFlags.HorizontalCenter);
+            Theme.Write(e.Graphics, _detail, _text, Theme.Dim, new Rectangle(Theme.S(Pad), Theme.S(98), w, Theme.S(24)), TextFormatFlags.HorizontalCenter);
         }
 
         protected override void Dispose(bool disposing)
         {
             base.Dispose(disposing);
-            if (disposing) { _headline.Dispose(); _text.Dispose(); }
+            if (disposing) { _headline.Dispose(); _text.Dispose(); _title.Dispose(); _small.Dispose(); }
+        }
+
+        /// <summary>Un élément : pastille d'état, nom, détail, et le bouton qui agit sur lui seul.</summary>
+        sealed class Row : Panel
+        {
+            readonly UpdateWindow _owner;
+            readonly UpdatePart _part;
+            readonly PillButton _action;
+
+            public Row(UpdateWindow owner, UpdatePart part)
+            {
+                _owner = owner; _part = part;
+                BackColor = Theme.Back; DoubleBuffered = true;
+                AccessibleName = part.Title + ", " + part.Detail;
+                bool restore = part.Health == Health.Blocked;
+                if (!(restore ? part.Restorable : part.Blockable && part.Health == Health.Good)) return;
+                _action = new PillButton { Text = restore ? "Rétablir" : "Bloquer", Font = owner._small, BackColor = Theme.Card, From = Theme.Line, To = Theme.Line, Ink = Theme.Text };
+                _action.AccessibleName = _action.Text + ", " + part.Title;
+                _action.Click += (s, e) => owner.Change(restore, new[] { part.Id });
+                Controls.Add(_action);
+            }
+
+            protected override void OnLayout(LayoutEventArgs e)
+            {
+                base.OnLayout(e);
+                _action?.SetBounds(Width - Theme.S(108), (Height - Theme.S(32)) / 2, Theme.S(94), Theme.S(32));
+            }
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                var g = e.Graphics;
+                Theme.Smooth(g);
+                Theme.Fill(g, new RectangleF(0, 0, Width, Height), Theme.S(14), Theme.Card);
+                var ink = _part.Health == Health.Good ? Theme.Green : _part.Health == Health.Blocked ? Theme.Red : _part.Health == Health.Warning ? Theme.Amber : Theme.Dim;
+                Mark(g, new RectangleF(Theme.S(16), (Height - Theme.S(22)) / 2f, Theme.S(22), Theme.S(22)), ink);
+                int x = Theme.S(52), w = Width - x - Theme.S(_action == null ? 14 : 118);
+                Theme.Write(g, _part.Title, _owner._title, Theme.Text, new Rectangle(x, Theme.S(8), w, Theme.S(21)));
+                Theme.Write(g, _part.Detail, _owner._small, _part.Health == Health.Good ? Theme.Dim : ink, new Rectangle(x, Theme.S(30), w, Theme.S(19)));
+            }
+
+            /// <summary>Une forme par état, pour ne pas compter sur la seule couleur.</summary>
+            void Mark(Graphics g, RectangleF r, Color ink)
+            {
+                Theme.Fill(g, r, r.Height / 2, ink);
+                if (_part.Health == Health.Good) { Theme.Check(g, r, Theme.Back, Theme.S(2.4f)); return; }
+                float u = r.Width / 20f;
+                Func<float, float, PointF> at = (x, y) => new PointF(r.X + x * u, r.Y + y * u);
+                using (var pen = new Pen(Theme.Back, 2.2f * u) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                {
+                    if (_part.Health == Health.Blocked) { g.DrawLine(pen, at(7, 7), at(13, 13)); g.DrawLine(pen, at(13, 7), at(7, 13)); }
+                    else if (_part.Health == Health.Warning) { g.DrawLine(pen, at(10, 5.5f), at(10, 10.8f)); g.DrawLine(pen, at(10, 14.2f), at(10, 14.3f)); }
+                    else g.DrawLine(pen, at(6.5f, 10), at(13.5f, 10));
+                }
+            }
         }
     }
 }

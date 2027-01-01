@@ -1,5 +1,14 @@
 # Changelog, version Windows
 
+## [3.5.0]
+
+- L'écran « Windows Update » montre maintenant l'état de tout ce dont Windows a besoin pour se mettre à jour, et pas seulement ce qui bloque : services, réglages, tâches, fichiers, réseau, espace disque et redémarrage en attente.
+- Chaque élément a son bouton pour le bloquer ou le rétablir seul. « Tout bloquer » et « Tout rétablir » restent là.
+- « Tout rétablir » répare aussi les services dont un autre outil a retiré les droits de modification. Avant, ils restaient désactivés sans que l'appli le dise.
+- Après un changement, l'appli relit l'état et annonce ce qui a résisté.
+- Nouveaux contrôles : dossier des téléchargements remplacé ou verrouillé, serveur de Microsoft détourné, Windows Installer.
+- Cet écran remplace celui de DesertEagle.
+
 ## [3.4.0]
 
 - Les mises à jour marchent comme dans les autres utilitaires BinaryRulez. Quand il y en a une, un clic sur la notification l'installe.

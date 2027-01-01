@@ -23,20 +23,33 @@ namespace Maj3Clics
             }
         }
 
-        /// <summary>0 : actif ; 1 : bloqué par autre chose ; 2 : désactivé ici.</summary>
-        public static int UpdateState = 1;
+        static readonly HashSet<string> Off = new HashSet<string> { "wuauserv", "WaaSMedicSvc", "policies", "hosts" };
 
-        public static List<Blocker> Blockers()
+        public static List<UpdatePart> Parts()
         {
-            var list = new List<Blocker>();
-            if (UpdateState > 0)
+            Thread.Sleep(300);
+            var list = new List<UpdatePart>();
+            Action<string, string, string, string, string, bool> add = (section, id, title, good, bad, blockable) => list.Add(new UpdatePart
             {
-                list.Add(new Blocker("Service Windows Update", "Désactivé"));
-                list.Add(new Blocker("Service Réparateur de Windows Update", "Désactivé"));
-                list.Add(new Blocker("Stratégies de Windows", "NoAutoUpdate"));
-                list.Add(new Blocker("Tâches planifiées", "2 désactivées"));
-            }
+                Section = section, Id = id, Title = title, Detail = Off.Contains(id) ? bad : good, Blockable = blockable,
+                Health = Off.Contains(id) ? Health.Blocked : Health.Good, Restorable = Off.Contains(id)
+            });
+            add("Services de mise à jour", "wuauserv", "Windows Update", "En marche", "Désactivé · Verrouillé", true);
+            add("Services de mise à jour", "UsoSvc", "Orchestrateur des mises à jour", "En marche", "Désactivé", true);
+            add("Services de mise à jour", "WaaSMedicSvc", "Réparateur de Windows Update", "Prêt, démarre à la demande", "Désactivé", true);
+            add("Réglages et tâches", "policies", "Stratégies de Windows", "Aucun réglage bloquant", "NoAutoUpdate, DisableWindowsUpdateAccess", true);
+            add("Réglages et tâches", "tasks", "Tâches planifiées", "Actives", "Désactivées : 2", true);
+            add("Fichiers et réseau", "hosts", "Fichier hosts", "Aucune adresse de Microsoft bloquée", "Adresses de Microsoft bloquées : 2", false);
+            add("Services partagés avec Windows (jamais bloqués ici)", "BITS", "Transfert en arrière-plan (BITS)", "En marche", "Désactivé", false);
+            list.Add(new UpdatePart { Section = "Conditions", Id = "disk", Title = "Espace disque libre", Detail = "7 Go, les grosses mises à jour en demandent au moins 10", Health = Health.Warning });
             return list;
+        }
+
+        public static void Change(bool enable, string[] ids)
+        {
+            foreach (var p in Parts())
+                if (ids == null || Array.IndexOf(ids, p.Id) >= 0)
+                    if (enable) Off.Remove(p.Id); else if (p.Blockable) Off.Add(p.Id);
         }
 
         public static IEnumerable<IProvider> Providers()

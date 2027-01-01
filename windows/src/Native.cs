@@ -49,6 +49,10 @@ namespace Maj3Clics
             finally { Marshal.DestroyStructure(p, typeof(FileInfo)); Marshal.FreeHGlobal(p); }
         }
 
+        [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)] static extern int SetWindowTheme(IntPtr window, string app, string ids);
+
+        public static void DarkScrollBar(IntPtr control) => SetWindowTheme(control, "DarkMode_Explorer", null);
+
         [StructLayout(LayoutKind.Sequential, Pack = 4)]
         struct Privilege { public uint Count; public long Luid; public uint Attributes; }
         [DllImport("advapi32.dll", SetLastError = true)] static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);

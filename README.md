@@ -10,7 +10,7 @@ Dans PowerShell :
 irm https://github.com/BinaryRulez/MAJ-3-Clics/releases/latest/download/install.ps1 | iex
 ```
 
-Windows, pilotes et applications, plus un écran pour bloquer ou réactiver Windows Update. [Mode d'emploi](windows/README.md) · [Nouveautés](windows/CHANGELOG.md)
+Windows, pilotes et applications, plus un écran pour voir l'état de Windows Update, le bloquer ou le rétablir. [Mode d'emploi](windows/README.md) · [Nouveautés](windows/CHANGELOG.md)
 
 ![MAJ 3 Clics sur Windows, avec des données fictives](windows/docs/fenetre.png)
 

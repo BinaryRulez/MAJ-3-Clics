@@ -4,6 +4,8 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Net;
+using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Security;
 using System.Security.AccessControl;
@@ -16,24 +18,35 @@ using Microsoft.Win32;
 
 namespace Maj3Clics
 {
-    /// <summary>Une chose qui empêche Windows Update de marcher.</summary>
-    public sealed class Blocker
+    enum Health { Good, Warning, Blocked, Unknown }
+
+    /// <summary>Une ligne de l'état du système : un élément dont Windows Update a besoin.</summary>
+    sealed class UpdatePart
     {
-        public readonly string Title, Detail;
-        public Blocker(string title, string detail) { Title = title; Detail = detail; }
+        /// <summary>Identifiant passé en ligne de commande pour agir sur cet élément seul.</summary>
+        public string Id;
+        /// <summary>Titre du groupe où la ligne est rangée.</summary>
+        public string Section;
+        public string Title, Detail;
+        public Health Health;
+        /// <summary>MAJ 3 Clics sait bloquer cet élément (vrai aussi quand il l'est déjà).</summary>
+        public bool Blockable;
+        /// <summary>Bloqué, et MAJ 3 Clics sait le rétablir.</summary>
+        public bool Restorable;
     }
 
     /// <summary>
-    /// Trouve ce qui bloque Windows Update, l'enlève, ou bloque Windows Update proprement.
+    /// État de tout ce dont Windows Update a besoin, blocage et rétablissement.
     /// Les outils et astuces connus touchent aux services, aux stratégies, aux tâches, aux fichiers, au fichier hosts et au pare-feu.
-    /// Les réparations passent par une tâche temporaire lancée par le compte SYSTEM : certaines tâches et clés sont fermées aux administrateurs.
+    /// Les changements passent par une tâche temporaire lancée par le compte SYSTEM : certaines tâches
+    /// planifiées et clés de registre sont fermées même aux administrateurs.
     /// </summary>
-    public static class UpdateLock
+    static class UpdateLock
     {
         sealed class Service
         {
             public string Name, Title, Start, Dll, Group;
-            /// <summary>Arrêté par « Tout désactiver ». Les autres servent aussi au reste de Windows.</summary>
+            /// <summary>Ne sert qu'aux mises à jour : peut être bloqué. Les autres servent aussi au reste de Windows.</summary>
             public bool Ours;
             /// <summary>Absent de certaines éditions de Windows.</summary>
             public bool Optional;
@@ -45,121 +58,209 @@ namespace Maj3Clics
             new Service { Name = "wuauserv", Title = "Windows Update", Start = "demand", Dll = "wuaueng.dll", Group = "netsvcs", Ours = true },
             new Service { Name = "UsoSvc", Title = "Orchestrateur des mises à jour", Start = "delayed-auto", Dll = "usosvc.dll", Group = "netsvcs", Ours = true, Optional = true },
             new Service { Name = "WaaSMedicSvc", Title = "Réparateur de Windows Update", Start = "demand", Dll = "WaaSMedicSvc.dll", Group = "wusvcs", Ours = true, Optional = true },
-            new Service { Name = "BITS", Title = "Téléchargement en arrière-plan", Start = "demand", Dll = "qmgr.dll", Group = "netsvcs" },
+            new Service { Name = "uhssvc", Title = "Microsoft Update Health", Start = "delayed-auto", Ours = true, Optional = true },
+            new Service { Name = "BITS", Title = "Transfert en arrière-plan (BITS)", Start = "demand", Dll = "qmgr.dll", Group = "netsvcs" },
             new Service { Name = "DoSvc", Title = "Optimisation de la distribution", Start = "delayed-auto", Optional = true },
             new Service { Name = "CryptSvc", Title = "Services de chiffrement", Start = "auto" },
-            new Service { Name = "TrustedInstaller", Title = "Installation des modules Windows", Start = "demand" },
-            new Service { Name = "uhssvc", Title = "Microsoft Update Health", Start = "delayed-auto", Optional = true }
+            new Service { Name = "TrustedInstaller", Title = "Programme d'installation des modules Windows", Start = "demand" },
+            new Service { Name = "msiserver", Title = "Windows Installer", Start = "demand" },
         };
 
         const string Wu = @"SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate", Au = Wu + @"\AU",
-            Explorer = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer", UserWu = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\WindowsUpdate",
-            Ux = @"SOFTWARE\Microsoft\WindowsUpdate\UX\Settings", Ifeo = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\";
+            Explorer = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer",
+            UserWu = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\WindowsUpdate",
+            Ux = @"SOFTWARE\Microsoft\WindowsUpdate\UX\Settings",
+            Ifeo = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\";
 
-        static readonly string[] WuValues = { "DisableWindowsUpdateAccess", "SetDisableUXWUAccess", "DoNotConnectToWindowsUpdateInternetLocations", "WUServer", "WUStatusServer",
-            "UpdateServiceUrlAlternate", "PauseFeatureUpdates", "PauseQualityUpdates" };
+        static readonly string[] WuValues = { "DisableWindowsUpdateAccess", "SetDisableUXWUAccess", "DoNotConnectToWindowsUpdateInternetLocations",
+            "WUServer", "WUStatusServer", "UpdateServiceUrlAlternate", "PauseFeatureUpdates", "PauseQualityUpdates" };
         static readonly string[] AuValues = { "NoAutoUpdate", "UseWUServer", "AUOptions" };
-        static readonly string[] Programs = { "wuauclt.exe", "UsoClient.exe", "MoUsoCoreWorker.exe", "usocoreworker.exe", "MusNotification.exe", "MusNotificationUx.exe", "upfc.exe", "SIHClient.exe", "WaaSMedicAgent.exe" };
+        static readonly string[] PauseValues = { "PauseUpdatesExpiryTime", "PauseUpdatesStartTime", "PauseFeatureUpdatesStartTime",
+            "PauseFeatureUpdatesEndTime", "PauseQualityUpdatesStartTime", "PauseQualityUpdatesEndTime" };
+        static readonly string[] Programs = { "wuauclt.exe", "UsoClient.exe", "MoUsoCoreWorker.exe", "usocoreworker.exe", "MusNotification.exe",
+            "MusNotificationUx.exe", "upfc.exe", "SIHClient.exe", "WaaSMedicAgent.exe" };
         /// <summary>Seules tâches actives d'office sur tous les Windows. D'autres sont désactivées par Microsoft : elles ne prouvent rien.</summary>
         static readonly string[] Tasks = { @"\Microsoft\Windows\WindowsUpdate\Scheduled Start", @"\Microsoft\Windows\UpdateOrchestrator\Schedule Scan" };
         /// <summary>Protégée par Windows : on essaie, sans en faire une erreur.</summary>
         const string MedicTask = @"\Microsoft\Windows\WaaSMedic\PerformRemediation";
+        const string UpdateServer = "slscr.update.microsoft.com";
+        const int MinimumFreeGb = 10;
 
         static string Sys32 => Environment.SystemDirectory;
         static string Hosts => Path.Combine(Sys32, @"drivers\etc\hosts");
         static string PolicyFile => Path.Combine(Sys32, @"GroupPolicy\Machine\Registry.pol");
+        static string Download => Path.Combine(Path.GetDirectoryName(Sys32), "SoftwareDistribution");
 
-        // ---------- Recherche des blocages ----------
+        /// <summary>Compte dont on regarde les stratégies : celui de la session, que le compte SYSTEM reçoit en option.</summary>
+        public static string UserSid = CurrentSid();
 
-        public static List<Blocker> Find()
-        {
-#if DEMO
-            return Demo.Blockers();
-#else
-            var found = new List<Blocker>();
-            foreach (var s in Services) Look(s.Title, () => found.AddRange(FindService(s)));
-            foreach (var s in Services.Where(s => s.Dll != null))
-                Look(s.Dll, () => { if (KeyExists(s.Key) && !File.Exists(Path.Combine(Sys32, s.Dll))) found.Add(new Blocker("Fichier " + s.Dll, FindBackup(s.Dll) != null ? "Renommé" : "Absent, à réparer avec sfc /scannow")); });
-            Look("Stratégies", () =>
-            {
-                var names = MachinePolicies().Concat(UserPolicies()).ToList();
-                if (names.Count > 0) found.Add(new Blocker("Stratégies de Windows", string.Join(", ", names)));
-                if (File.Exists(PolicyFile) && PolicyFileFilter(File.ReadAllBytes(PolicyFile), IsBlockingPolicy, out int n) != null && n > 0) found.Add(new Blocker("Éditeur de stratégie de groupe", n + (n > 1 ? " réglages bloquants" : " réglage bloquant")));
-            });
-            Look("Pause", () =>
-            {
-                var until = Value(Ux, "PauseUpdatesExpiryTime") as string;
-                if (DateTime.TryParse(until, out var d) && d > DateTime.Now) found.Add(new Blocker("Mises à jour en pause", "Jusqu'au " + d.ToString("dd/MM/yyyy")));
-            });
-            Look("Tâches", () =>
-            {
-                int off = Tasks.Count(t => TaskEnabled(t) == false);
-                if (off > 0) found.Add(new Blocker("Tâches planifiées", off + (off > 1 ? " désactivées" : " désactivée")));
-            });
-            Look("Programmes", () => { foreach (var p in Programs.Where(p => Value(Ifeo + p, "Debugger") != null)) found.Add(new Blocker("Programme " + p, "Empêché de démarrer")); });
-            Look("Fichier hosts", () =>
-            {
-                if (!File.Exists(Hosts)) return;
-                CleanHosts(ReadRaw(Hosts), out int n);
-                if (n > 0) found.Add(new Blocker("Fichier hosts", n + (n > 1 ? " adresses de Microsoft bloquées" : " adresse de Microsoft bloquée")));
-            });
-            Look("Pare-feu", () => { foreach (var r in FirewallRules()) found.Add(new Blocker("Pare-feu", "Règle « " + (string)r.Name + " »")); });
-            return found;
-#endif
-        }
+        static string CurrentSid() { using (var id = WindowsIdentity.GetCurrent()) return id.User.Value; }
 
-        /// <summary>Vrai si tout ce que « Tout désactiver » règle l'est déjà.</summary>
-        public static bool FullyOff()
-        {
-#if DEMO
-            return Demo.UpdateState == 2;
-#else
-            return Services.Where(s => s.Ours && KeyExists(s.Key)).All(s => Dword(s.Key, "Start") == 4) && Dword(Au, "NoAutoUpdate") == 1 && Dword(Wu, "DisableWindowsUpdateAccess") == 1;
-#endif
-        }
+        /// <summary>
+        /// Contrôle immédiat, pour le menu. On ne pose jamais la question à Windows Update lui-même :
+        /// un programme administrateur qui l'interroge remet en route un service seulement désactivé.
+        /// </summary>
+        public static bool LooksBlocked =>
+            Dword(Services[0].Key, "Start") == 4 || Dword(Au, "NoAutoUpdate") == 1 || Dword(Wu, "DisableWindowsUpdateAccess") == 1;
 
         /// <summary>Vrai si le service est désactivé. À vérifier avant d'interroger Windows Update, qui réactiverait le service.</summary>
         public static bool ServiceOff => Dword(Services[0].Key, "Start") == 4;
 
-        /// <summary>Une vérification impossible ne doit pas cacher les autres.</summary>
-        static void Look(string what, Action a)
+        /// <summary>Nombre d'éléments bloqués.</summary>
+        public static int CountBlocked(List<UpdatePart> parts) => parts.Count(p => p.Health == Health.Blocked);
+
+        // ---------- État du système ----------
+
+        public static List<UpdatePart> Snapshot()
         {
-            try { a(); }
-            catch (Exception ex) { Log.Write("Blocages, " + what + " : " + ex.Message); }
+#if DEMO
+            return Demo.Parts();
+#else
+            var list = new List<UpdatePart>();
+            foreach (var s in Services.Where(s => s.Ours)) Look(list, "Services de mise à jour", s.Name, s.Title, null, c => LookService(c, s));
+            Look(list, "Réglages et tâches", "policies", "Stratégies de Windows", "Aucun réglage bloquant", c =>
+            {
+                c.Blockable = true;
+                var names = Policies();
+                if (names.Count > 0) Blocked(c, string.Join(", ", names));
+            });
+            Look(list, "Réglages et tâches", "grouppolicy", "Éditeur de stratégie de groupe", "Aucun réglage bloquant", c =>
+            {
+                if (File.Exists(PolicyFile) && PolicyFileFilter(File.ReadAllBytes(PolicyFile), IsBlockingPolicy, out int n) != null && n > 0) Blocked(c, string.Format("Réglages bloquants : {0}", n));
+            });
+            Look(list, "Réglages et tâches", "pause", "Mise en pause", "Pas de pause", c =>
+            {
+                if (DateTime.TryParse(Value(Ux, "PauseUpdatesExpiryTime") as string, out var until) && until > DateTime.Now) Blocked(c, string.Format("En pause jusqu'au {0}", until.ToShortDateString()));
+            });
+            Look(list, "Réglages et tâches", "tasks", "Tâches planifiées", "Actives", c =>
+            {
+                c.Blockable = true;
+                var states = Tasks.Select(TaskEnabled).ToList();
+                int off = states.Count(s => s == false);
+                if (off > 0) Blocked(c, string.Format("Désactivées : {0}", off));
+            });
+            Look(list, "Fichiers et réseau", "folder", "Dossier des téléchargements", "Accessible", c =>
+            {
+                if (File.Exists(Download)) Blocked(c, "Remplacé par un fichier");
+                else if (Directory.Exists(Download) && Directory.GetAccessControl(Download, AccessControlSections.Access).GetAccessRules(true, false, typeof(SecurityIdentifier))
+                    .Cast<FileSystemAccessRule>().Any(r => r.AccessControlType == AccessControlType.Deny)) Blocked(c, "Verrouillé");
+            });
+            Look(list, "Fichiers et réseau", "programs", "Programmes de mise à jour", "Autorisés à démarrer", c =>
+            {
+                var stopped = Programs.Where(p => Value(Ifeo + p, "Debugger") != null).ToList();
+                if (stopped.Count > 0) Blocked(c, string.Format("Empêchés de démarrer : {0}", string.Join(", ", stopped)));
+            });
+            Look(list, "Fichiers et réseau", "hosts", "Fichier hosts", "Aucune adresse de Microsoft bloquée", c =>
+            {
+                if (!File.Exists(Hosts)) return;
+                CleanHosts(ReadRaw(Hosts), out int n);
+                if (n > 0) Blocked(c, string.Format("Adresses de Microsoft bloquées : {0}", n));
+            });
+            Look(list, "Fichiers et réseau", "firewall", "Pare-feu Windows", "Aucune règle bloquante", c =>
+            {
+                var rules = FirewallRules();
+                if (rules.Count > 0) Blocked(c, string.Join(", ", rules.Select(r => (string)r.Name).Distinct()));
+            });
+            Look(list, "Fichiers et réseau", "server", "Serveur de mise à jour de Microsoft", "Répond", LookServer);
+            foreach (var s in Services.Where(s => !s.Ours)) Look(list, "Services partagés avec Windows (jamais bloqués ici)", s.Name, s.Title, null, c => LookService(c, s));
+            Look(list, "Conditions", "disk", "Espace disque libre", "", c =>
+            {
+                long free = new DriveInfo(Path.GetPathRoot(Sys32)).AvailableFreeSpace >> 30;
+                c.Detail = string.Format("{0} Go", free);
+                if (free < MinimumFreeGb) { c.Health = Health.Warning; c.Detail = string.Format("{0} Go, les grosses mises à jour en demandent au moins {1}", free, MinimumFreeGb); }
+            });
+            Look(list, "Conditions", "reboot", "Redémarrage en attente", "Aucun", c =>
+            {
+                const string cv = @"SOFTWARE\Microsoft\Windows\CurrentVersion\";
+                if (KeyExists(cv + @"WindowsUpdate\Auto Update\RebootRequired") || KeyExists(cv + @"Component Based Servicing\RebootPending")) { c.Health = Health.Warning; c.Detail = "Redémarrer le PC avant les prochaines mises à jour"; }
+            });
+            return list;
+#endif
         }
 
-        static IEnumerable<Blocker> FindService(Service s)
+        /// <summary>Tout ce que « Tout bloquer » sait bloquer l'est déjà.</summary>
+        public static bool FullyBlocked(List<UpdatePart> snapshot) => snapshot.Where(c => c.Blockable).All(c => c.Health == Health.Blocked);
+
+        /// <summary>Une vérification impossible ne doit pas cacher les autres.</summary>
+        static void Look(List<UpdatePart> list, string section, string id, string title, string good, Action<UpdatePart> look)
         {
-            string title = "Service " + s.Title;
-            bool off = Dword(s.Key, "Start") == 4;
-            if (KeyLocked(s.Key) || (s.Dll != null && StripDeny(ServiceSddl(s.Name)) != null)) yield return new Blocker(title, off ? "Désactivé et verrouillé" : "Réglages verrouillés");
-            else if (off) yield return new Blocker(title, "Désactivé");
+            var c = new UpdatePart { Id = id, Section = section, Title = title, Detail = good };
+            try { look(c); }
+            catch (Exception ex)
+            {
+                Unknown(c);
+                Log.Write(c.Title + " : " + ex.Message);
+            }
+            if (c.Detail != null) list.Add(c);
+        }
+
+        static void Blocked(UpdatePart c, string detail) { c.Health = Health.Blocked; c.Detail = detail; c.Restorable = true; }
+        static void Unknown(UpdatePart c) { c.Health = Health.Unknown; c.Detail = "Vérification impossible, voir le journal"; }
+
+        static void LookService(UpdatePart c, Service s)
+        {
+            c.Detail = null; // un service facultatif absent n'a pas de ligne
             if (!KeyExists(s.Key))
             {
-                if (!s.Optional) yield return new Blocker(title, "Absent de Windows, à réparer par une réinstallation");
-                yield break;
+                if (s.Optional) return;
+                Blocked(c, "Absent de Windows, réparation de Windows nécessaire"); c.Restorable = false;
+                return;
             }
-            if (s.Dll == null) yield break;
-            var image = Value(s.Key, "ImagePath") as string ?? "";
-            if (image.IndexOf("svchost.exe -k " + s.Group, StringComparison.OrdinalIgnoreCase) < 0) yield return new Blocker(title, "Commande de démarrage modifiée");
-            var dll = Value(s.Key + @"\Parameters", "ServiceDll") as string ?? "";
-            if (!string.Equals(Path.GetFileName(dll), s.Dll, StringComparison.OrdinalIgnoreCase)) yield return new Blocker(title, "Fichier du service modifié");
-            if (!string.Equals(Value(s.Key, "ObjectName") as string ?? "LocalSystem", "LocalSystem", StringComparison.OrdinalIgnoreCase)) yield return new Blocker(title, "Compte de démarrage modifié");
+            c.Blockable = s.Ours;
+            int start = Dword(s.Key, "Start");
+            var problems = new List<string>();
+            if (start == 4) problems.Add("Désactivé");
+            bool locked = KeyLocked(s.Key);
+            if (locked || (s.Dll != null && StripDeny(ServiceSddl(s.Name)) != null)) problems.Add("Verrouillé");
+            bool repairable = true;
+            if (s.Dll != null)
+            {
+                if (!File.Exists(Path.Combine(Sys32, s.Dll)))
+                {
+                    repairable = FindBackup(s.Dll) != null;
+                    problems.Add(string.Format(repairable ? "Fichier {0} renommé" : "Fichier {0} absent, à réparer avec sfc /scannow", s.Dll));
+                }
+                object image = Value(s.Key, "ImagePath"), dll = Value(s.Key + @"\Parameters", "ServiceDll"), account = Value(s.Key, "ObjectName");
+                if (ChangedCommand(image, s)) problems.Add(string.Format("Commande de démarrage modifiée : {0}", image));
+                if (ChangedDll(dll, s)) problems.Add(string.Format("Fichier du service modifié : {0}", dll ?? "-"));
+                if (ChangedAccount(account)) problems.Add(string.Format("Compte de démarrage modifié : {0}", account));
+            }
+            if (problems.Count > 0) { Blocked(c, string.Join(" · ", problems)); c.Restorable = repairable || problems.Count > 1; return; }
+            if (start < 0) { Unknown(c); return; }
+            bool running;
+            using (var sc = new ServiceController(s.Name)) running = sc.Status == ServiceControllerStatus.Running;
+            c.Detail = running ? "En marche" : start == 3 ? "Prêt, démarre à la demande" : "Prêt, démarre avec Windows";
         }
 
-        static List<string> MachinePolicies()
+        static bool ChangedCommand(object image, Service s) => ((image as string) ?? "").IndexOf("svchost.exe -k " + s.Group, StringComparison.OrdinalIgnoreCase) < 0;
+        static bool ChangedDll(object dll, Service s) => !string.Equals(Path.GetFileName((dll as string) ?? ""), s.Dll, StringComparison.OrdinalIgnoreCase);
+        static bool ChangedAccount(object account) => !string.Equals((account as string) ?? "LocalSystem", "LocalSystem", StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>Le serveur répond-il ? Un DNS filtrant (box, Pi-hole...) le détourne sans rien changer sur le PC.</summary>
+        static void LookServer(UpdatePart c)
+        {
+            try
+            {
+                var dns = Dns.GetHostAddressesAsync(UpdateServer);
+                if (!dns.Wait(5000)) throw new System.TimeoutException();
+                if (dns.Result.All(a => IPAddress.IsLoopback(a) || a.Equals(IPAddress.Any) || a.Equals(IPAddress.IPv6Any))) { Blocked(c, "Adresse détournée par le fichier hosts ou un DNS filtrant"); c.Restorable = false; return; }
+                using (var tcp = new TcpClient())
+                    if (!tcp.ConnectAsync(dns.Result, 443).Wait(5000)) throw new System.TimeoutException();
+            }
+            catch (Exception ex) when (ex is AggregateException || ex is System.TimeoutException) { c.Health = Health.Warning; c.Detail = "Ne répond pas, vérifier la connexion Internet"; }
+        }
+
+        static List<string> Policies()
         {
             var list = WuValues.Where(v => IsBlockingPolicy(Wu, v, Value(Wu, v))).Concat(AuValues.Where(v => IsBlockingPolicy(Au, v, Value(Au, v)))).ToList();
             AddCommon(list, Registry.LocalMachine);
-            return list;
-        }
-
-        static List<string> UserPolicies()
-        {
-            var list = new List<string>();
-            AddCommon(list, Registry.CurrentUser);
-            using (var k = Registry.CurrentUser.OpenSubKey(UserWu)) if (Set(k?.GetValue("DisableWindowsUpdateAccess"))) list.Add("DisableWindowsUpdateAccess");
-            return list;
+            using (var user = Registry.Users.OpenSubKey(UserSid))
+                if (user != null)
+                {
+                    AddCommon(list, user);
+                    using (var k = user.OpenSubKey(UserWu)) if (Set(k?.GetValue("DisableWindowsUpdateAccess"))) list.Add("DisableWindowsUpdateAccess");
+                }
+            return list.Distinct().ToList();
         }
 
         static void AddCommon(List<string> list, RegistryKey root)
@@ -180,8 +281,6 @@ namespace Maj3Clics
                 return name.Equals("AUOptions", StringComparison.OrdinalIgnoreCase) ? value is int o && (o == 1 || o == 2) : Set(value);
             return key.Equals(Wu, StringComparison.OrdinalIgnoreCase) && WuValues.Contains(name, StringComparer.OrdinalIgnoreCase) && Set(value);
         }
-
-        // ---------- Fonctions sans effet, vérifiées par les tests ----------
 
         /// <summary>« hide:about;windowsupdate » : rend la valeur sans la page Windows Update, "" s'il ne reste rien, ou null si elle n'y est pas.</summary>
         public static string ShowPage(string value)
@@ -248,74 +347,75 @@ namespace Maj3Clics
 
         // ---------- Changements ----------
 
-        const int RebootCode = 10;
+        /// <summary>Codes de sortie : un redémarrage finira le travail ; ou des éléments ont résisté.</summary>
+        public const int RebootCode = 10, IncompleteCode = 11;
         static bool _reboot;
 
-        /// <summary>Tout réactiver, ou tout désactiver. Rend vrai s'il faut redémarrer pour finir.</summary>
-        public static bool Apply(bool enable)
+        /// <summary>
+        /// Rétablit ou bloque les éléments donnés, ou tous si <paramref name="ids"/> est null. À appeler en administrateur.
+        /// Rend 0, <see cref="RebootCode"/> ou <see cref="IncompleteCode"/>.
+        /// </summary>
+        public static int Apply(bool enable, string[] ids)
         {
 #if DEMO
-            Thread.Sleep(1200); Demo.UpdateState = enable ? 0 : 2;
-            return false;
+            Thread.Sleep(1200); Demo.Change(enable, ids);
+            return 0;
 #else
-            Log.Write("=== Windows Update : " + (enable ? "tout réactiver" : "tout désactiver") + " ===");
-            LogState("Avant");
-            if (enable) Step("Stratégies de l'utilisateur", () => ClearCommon(Registry.CurrentUser, UserWu));
-            int code = RunAsSystem("--windows-update-system " + (enable ? "on" : "off"));
-            if (code != 0 && code != RebootCode) throw new InvalidOperationException("Changement interrompu (code " + code + "), voir le journal.");
-            LogState("Après");
-            return code == RebootCode;
+            Log.Write(string.Format(enable ? "Windows Update, rétablissement : {0}" : "Windows Update, blocage : {0}", ids == null ? "tout" : string.Join(", ", ids)));
+            int code = RunAsSystem("--windows-update-system " + (enable ? "on" : "off") + " --user " + UserSid + (ids == null ? "" : " --only " + string.Join(",", ids)));
+            if (code != 0 && code != RebootCode && code != IncompleteCode) throw new InvalidOperationException(string.Format("Le changement a été interrompu (code {0}). Le détail est dans le journal.", code));
+            return code;
 #endif
         }
 
-        /// <summary>Écrit l'état au journal et rend le nombre de blocages.</summary>
-        public static int LogState(string when)
-        {
-            var found = Find();
-            Log.Write(when + " : " + (found.Count == 0 ? "rien ne bloque Windows Update." : string.Join(" | ", found.Select(b => b.Title + " : " + b.Detail))));
-            return found.Count;
-        }
-
         /// <summary>La partie lancée par le compte SYSTEM.</summary>
-        public static int RunSystemPart(bool enable)
+        public static int RunSystemPart(bool enable, string[] ids)
         {
             using (var id = WindowsIdentity.GetCurrent()) if (!id.IsSystem) return 5;
             foreach (var p in new[] { "SeTakeOwnershipPrivilege", "SeRestorePrivilege", "SeBackupPrivilege" }) Native.EnablePrivilege(p);
-            if (enable) Enable(); else Disable();
-            return _reboot ? RebootCode : 0;
+            Func<string, bool> wanted = id => ids == null || ids.Contains(id, StringComparer.OrdinalIgnoreCase);
+            if (enable) Enable(wanted); else Disable(wanted);
+            // Relire plutôt que croire : une étape peut échouer, ou un autre programme défaire le travail aussitôt.
+            var wrong = Snapshot().Where(c => Resisted(c, enable, ids)).ToList();
+            foreach (UpdatePart c in wrong) Log.Write(string.Format("A résisté, {0} : {1}", c.Title, c.Detail));
+            return wrong.Count > 0 ? IncompleteCode : _reboot ? RebootCode : 0;
         }
+
+        /// <summary>Vrai si l'élément demandé n'est pas dans l'état demandé.</summary>
+        public static bool Resisted(UpdatePart c, bool enable, string[] ids) =>
+            (ids == null || ids.Contains(c.Id, StringComparer.OrdinalIgnoreCase)) && (enable ? c.Restorable : c.Blockable && c.Health != Health.Blocked);
 
         static void Step(string what, Action a)
         {
             try { a(); }
-            catch (Exception ex) { Log.Write("Échec, " + what + " : " + ex); }
+            catch (Exception ex) { Log.Write(string.Format("Échec, {0} : {1}", what, ex.Message)); }
         }
 
-        static void Enable()
+        static void Enable(Func<string, bool> wanted)
         {
-            foreach (var s in Services.Where(s => s.Dll != null)) Step(s.Dll, () => RestoreFile(s.Dll));
-            Step("Stratégies", () =>
+            Action<string, Action> step = (id, a) => { if (wanted(id)) Step(id, a); };
+            foreach (var s in Services.Where(s => s.Dll != null)) step(s.Name, () => RestoreFile(s.Dll));
+            step("policies", () =>
             {
                 using (var k = Registry.LocalMachine.OpenSubKey(Wu, true)) foreach (var v in WuValues) Delete(k, v);
                 using (var k = Registry.LocalMachine.OpenSubKey(Au, true)) foreach (var v in AuValues) if (IsBlockingPolicy(Au, v, k?.GetValue(v))) Delete(k, v);
                 ClearCommon(Registry.LocalMachine, null);
+                using (var user = Registry.Users.OpenSubKey(UserSid)) if (user != null) ClearCommon(user, UserWu);
             });
-            Step("Éditeur de stratégie", () =>
+            step("grouppolicy", () =>
             {
                 if (!File.Exists(PolicyFile)) return;
                 var clean = PolicyFileFilter(File.ReadAllBytes(PolicyFile), IsBlockingPolicy, out int n);
                 if (clean == null || n == 0) return;
-                File.Copy(PolicyFile, Path.Combine(Log.Folder, "Registry.pol.avant"), true);
+                string copy = Path.Combine(Log.Folder, "Registry.pol.avant");
+                File.Copy(PolicyFile, copy, true);
                 File.WriteAllBytes(PolicyFile, clean);
-                Log.Write("Éditeur de stratégie : " + n + " réglages retirés, copie dans " + Log.Folder);
+                Log.Write(string.Format("Stratégie de groupe : {0} réglages retirés, copie dans {1}", n, copy));
             });
-            Step("Pause", () =>
-            {
-                using (var k = Registry.LocalMachine.OpenSubKey(Ux, true))
-                    foreach (var v in new[] { "PauseUpdatesExpiryTime", "PauseUpdatesStartTime", "PauseFeatureUpdatesStartTime", "PauseFeatureUpdatesEndTime", "PauseQualityUpdatesStartTime", "PauseQualityUpdatesEndTime" }) Delete(k, v);
-            });
-            foreach (var p in Programs) Step(p, () => { using (var k = Registry.LocalMachine.OpenSubKey(Ifeo + p, true)) Delete(k, "Debugger"); });
-            Step("Fichier hosts", () =>
+            step("pause", () => { using (var k = Registry.LocalMachine.OpenSubKey(Ux, true)) foreach (var v in PauseValues) Delete(k, v); });
+            step("programs", () => { foreach (var p in Programs) using (var k = Registry.LocalMachine.OpenSubKey(Ifeo + p, true)) Delete(k, "Debugger"); });
+            step("folder", RestoreFolder);
+            step("hosts", () =>
             {
                 if (!File.Exists(Hosts)) return;
                 var clean = CleanHosts(ReadRaw(Hosts), out int n);
@@ -324,25 +424,55 @@ namespace Maj3Clics
                 File.SetAttributes(Hosts, attributes & ~(FileAttributes.ReadOnly | FileAttributes.Hidden | FileAttributes.System));
                 File.WriteAllText(Hosts, clean, Encoding.GetEncoding(28591));
                 File.SetAttributes(Hosts, attributes);
-                Log.Write("Fichier hosts : " + n + " lignes mises en commentaire");
+                Log.Write(string.Format("Fichier hosts : {0} lignes mises en commentaire", n));
             });
-            Step("Pare-feu", () => { foreach (var r in FirewallRules()) { Log.Write("Pare-feu, règle désactivée : " + (string)r.Name); r.Enabled = false; } });
-            foreach (var s in Services) Step(s.Title, () => EnableService(s));
-            foreach (var t in Tasks.Concat(new[] { MedicTask })) Step(t, () => EnableTask(t, true));
-            foreach (var name in new[] { "wuauserv", "UsoSvc" }) Step("Démarrage de " + name, () => StartService(name));
+            step("firewall", () => { foreach (var r in FirewallRules()) { Log.Write(string.Format("Règle de pare-feu désactivée : {0}", (string)r.Name)); r.Enabled = false; } });
+            foreach (var s in Services) step(s.Name, () =>
+            {
+                try { EnableService(s); }
+                catch (Exception ex) when (ex is SecurityException || ex is UnauthorizedAccessException)
+                {
+                    // Droits retirés sans interdiction visible : on les reprend, puis on recommence.
+                    UnlockKey(s.Key);
+                    if (s.Dll != null && KeyExists(s.Key + @"\Parameters")) UnlockKey(s.Key + @"\Parameters");
+                    EnableService(s);
+                }
+            });
+            foreach (var t in Tasks.Concat(new[] { MedicTask })) step("tasks", () => EnableTask(t, true));
+            foreach (var name in new[] { "wuauserv", "UsoSvc" }) step(name, () => StartService(name));
         }
 
-        static void Disable()
+        static void Disable(Func<string, bool> wanted)
         {
-            Step("Stratégies", () =>
+            Action<string, Action> step = (id, a) => { if (wanted(id)) Step(id, a); };
+            step("policies", () =>
             {
-                using (var k = Registry.LocalMachine.CreateSubKey(Wu)) k.SetValue("DisableWindowsUpdateAccess", 1);
-                using (var k = Registry.LocalMachine.CreateSubKey(Au)) k.SetValue("NoAutoUpdate", 1);
+                using (var k = Registry.LocalMachine.CreateSubKey(Wu)) Write(k, "DisableWindowsUpdateAccess", 1, RegistryValueKind.DWord);
+                using (var k = Registry.LocalMachine.CreateSubKey(Au)) Write(k, "NoAutoUpdate", 1, RegistryValueKind.DWord);
             });
-            foreach (var t in Tasks.Concat(new[] { MedicTask })) Step(t, () => EnableTask(t, false));
+            foreach (var t in Tasks.Concat(new[] { MedicTask })) step("tasks", () => EnableTask(t, false));
             // Le réparateur d'abord : c'est lui qui remet les autres en route.
             foreach (var s in Services.Where(s => s.Ours).OrderBy(s => s.Name == "WaaSMedicSvc" ? 0 : 1))
-                Step(s.Title, () => { if (KeyExists(s.Key)) { SetStart(s, "disabled"); StopService(s.Name); LockService(s.Name); } });
+                step(s.Name, () => { if (KeyExists(s.Key)) { SetStart(s, "disabled"); StopService(s.Name); if (s.Dll != null) LockService(s.Name); } });
+        }
+
+        /// <summary>Certains outils remplacent le dossier des téléchargements par un fichier, ou l'interdisent à Windows.</summary>
+        static void RestoreFolder()
+        {
+            if (File.Exists(Download))
+            {
+                File.SetAttributes(Download, FileAttributes.Normal);
+                File.Move(Download, Download + ".blocked-" + DateTime.Now.ToString("yyyyMMddHHmmss"));
+                Directory.CreateDirectory(Download);
+                Log.Write(string.Format("Dossier recréé : {0}", Download));
+            }
+            if (!Directory.Exists(Download)) return;
+            var sec = Directory.GetAccessControl(Download, AccessControlSections.Access);
+            var deny = sec.GetAccessRules(true, false, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>().Where(r => r.AccessControlType == AccessControlType.Deny).ToList();
+            if (deny.Count == 0) return;
+            foreach (var r in deny) sec.RemoveAccessRuleSpecific(r);
+            Directory.SetAccessControl(Download, sec);
+            Log.Write(string.Format("Verrou retiré : {0}", Download));
         }
 
         static void EnableService(Service s)
@@ -356,10 +486,10 @@ namespace Maj3Clics
                 using (var k = Registry.LocalMachine.OpenSubKey(s.Key, true))
                 {
                     var image = k.GetValue("ImagePath") as string ?? "";
-                    if (image.IndexOf("svchost.exe -k " + s.Group, StringComparison.OrdinalIgnoreCase) < 0) { Write(k, "ImagePath", @"%systemroot%\system32\svchost.exe -k " + s.Group + " -p", RegistryValueKind.ExpandString); _reboot = true; }
-                    if (!string.Equals(k.GetValue("ObjectName") as string ?? "LocalSystem", "LocalSystem", StringComparison.OrdinalIgnoreCase) && Sc("config " + s.Name + " obj= LocalSystem") != 0) { Write(k, "ObjectName", "LocalSystem", RegistryValueKind.String); _reboot = true; }
+                    if (ChangedCommand(image, s)) { Write(k, "ImagePath", @"%systemroot%\system32\svchost.exe -k " + s.Group + " -p", RegistryValueKind.ExpandString); _reboot = true; }
+                    if (ChangedAccount(k.GetValue("ObjectName")) && Sc("config " + s.Name + " obj= LocalSystem") != 0) { Write(k, "ObjectName", "LocalSystem", RegistryValueKind.String); _reboot = true; }
                     using (var p = k.CreateSubKey("Parameters"))
-                        if (!string.Equals(Path.GetFileName(p.GetValue("ServiceDll") as string ?? ""), s.Dll, StringComparison.OrdinalIgnoreCase)) Write(p, "ServiceDll", @"%systemroot%\system32\" + s.Dll, RegistryValueKind.ExpandString);
+                        if (ChangedDll(p.GetValue("ServiceDll"), s)) Write(p, "ServiceDll", @"%systemroot%\system32\" + s.Dll, RegistryValueKind.ExpandString);
                 }
             }
             if (Dword(s.Key, "Start") == 4) SetStart(s, s.Start);
@@ -389,7 +519,7 @@ namespace Maj3Clics
             var sddl = ServiceSddl(name);
             if (sddl == null || StripDeny(sddl) != null) return;
             // DC : changer la configuration ; RP : démarrer. Changer les droits reste permis, donc réactiver aussi.
-            if (Sc("sdset " + name + " " + AddDeny(sddl, "(D;;DCRP;;;BA)(D;;DCRP;;;SY)")) != 0) Log.Write("Verrou refusé par Windows : " + name);
+            if (Sc("sdset " + name + " " + AddDeny(sddl, "(D;;DCRP;;;BA)(D;;DCRP;;;SY)")) != 0) Log.Write(string.Format("Verrou refusé par Windows : {0}", name));
         }
 
         static void StartService(string name)
@@ -398,7 +528,7 @@ namespace Maj3Clics
             using (var c = new ServiceController(name))
             {
                 if (c.Status == ServiceControllerStatus.Running) return;
-                try { c.Start(); c.WaitForStatus(ServiceControllerStatus.Running, TimeSpan.FromSeconds(30)); Log.Write("Service démarré : " + name); }
+                try { c.Start(); c.WaitForStatus(ServiceControllerStatus.Running, TimeSpan.FromSeconds(30)); Log.Write(string.Format("Service démarré : {0}", name)); }
                 catch (InvalidOperationException) { _reboot = true; throw; }
             }
         }
@@ -408,8 +538,8 @@ namespace Maj3Clics
             using (var c = new ServiceController(name))
             {
                 if (c.Status == ServiceControllerStatus.Stopped) return;
-                try { c.Stop(); c.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(40)); Log.Write("Service arrêté : " + name); }
-                catch (Exception ex) when (ex is InvalidOperationException || ex is System.ServiceProcess.TimeoutException) { _reboot = true; Log.Write(name + " s'arrêtera au redémarrage : " + ex.Message); }
+                try { c.Stop(); c.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(40)); Log.Write(string.Format("Service arrêté : {0}", name)); }
+                catch (Exception ex) when (ex is InvalidOperationException || ex is System.ServiceProcess.TimeoutException) { _reboot = true; Log.Write(string.Format("{0} s'arrêtera au redémarrage : {1}", name, ex.Message)); }
             }
         }
 
@@ -430,12 +560,12 @@ namespace Maj3Clics
             var old = k?.GetValue(name);
             if (old == null) return;
             k.DeleteValue(name);
-            Log.Write("Retiré : " + k.Name + @"\" + name + ", valait " + old);
+            Log.Write(string.Format("Retiré : {0}, valait {1}", k.Name + @"\" + name, old));
         }
 
         static void Write(RegistryKey k, string name, object value, RegistryValueKind kind)
         {
-            Log.Write("Modifié : " + k.Name + @"\" + name + ", " + (k.GetValue(name) ?? "absent") + " -> " + value);
+            Log.Write(string.Format("Modifié : {0}, {1} -> {2}", k.Name + @"\" + name, k.GetValue(name) ?? "-", value));
             k.SetValue(name, value, kind);
         }
 
@@ -462,7 +592,7 @@ namespace Maj3Clics
             sec.AddAccessRule(full);
             File.SetAccessControl(backup, sec);
             File.Move(backup, target);
-            Log.Write("Fichier remis : " + backup + " -> " + target);
+            Log.Write(string.Format("Fichier remis : {0} -> {1}", backup, target));
             // Comme les autres fichiers de Windows : lecture seule, propriété de TrustedInstaller.
             var ti = new SecurityIdentifier("S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464");
             sec = new FileSecurity();
@@ -506,7 +636,7 @@ namespace Maj3Clics
             using (var k = Registry.LocalMachine.OpenSubKey(path, RegistryKeyPermissionCheck.ReadWriteSubTree, RegistryRights.ChangePermissions | RegistryRights.ReadPermissions))
             {
                 var s = k.GetAccessControl(AccessControlSections.Access);
-                Log.Write("Verrou retiré : " + path + ", droits d'avant " + s.GetSecurityDescriptorSddlForm(AccessControlSections.Access));
+                Log.Write(string.Format("Verrou retiré : {0}", path + " " + s.GetSecurityDescriptorSddlForm(AccessControlSections.Access)));
                 foreach (RegistryAccessRule r in s.GetAccessRules(true, false, typeof(SecurityIdentifier))) if (r.AccessControlType == AccessControlType.Deny) s.RemoveAccessRuleSpecific(r);
                 foreach (var sid in new[] { admins, new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null) })
                     s.AddAccessRule(new RegistryAccessRule(sid, RegistryRights.FullControl, InheritanceFlags.ContainerInherit, PropagationFlags.None, AccessControlType.Allow));
@@ -534,7 +664,7 @@ namespace Maj3Clics
             var t = FindTask(path);
             if (t == null || (bool)t.Enabled == on) return;
             t.Enabled = on;
-            Log.Write("Tâche " + (on ? "activée : " : "désactivée : ") + path);
+            Log.Write(string.Format(on ? "Tâche activée : {0}" : "Tâche désactivée : {0}", path));
         }
 
         static int RunAsSystem(string args)
@@ -543,8 +673,8 @@ namespace Maj3Clics
             var folder = Scheduler().GetFolder("\\");
             string xml = "<?xml version=\"1.0\" encoding=\"UTF-16\"?>\r\n<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\"><Triggers/>" +
                 "<Principals><Principal id=\"Author\"><UserId>S-1-5-18</UserId><RunLevel>HighestAvailable</RunLevel></Principal></Principals>" +
-                "<Settings><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><Priority>5</Priority></Settings>" +
-                "<Actions Context=\"Author\"><Exec><Command>" + SecurityElement.Escape(typeof(UpdateLock).Assembly.Location) + "</Command><Arguments>" + args + "</Arguments></Exec></Actions></Task>";
+                "<Settings><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><ExecutionTimeLimit>PT10M</ExecutionTimeLimit><Priority>5</Priority></Settings>" +
+                "<Actions Context=\"Author\"><Exec><Command>" + SecurityElement.Escape(typeof(UpdateLock).Assembly.Location) + "</Command><Arguments>" + SecurityElement.Escape(args) + "</Arguments></Exec></Actions></Task>";
             // 6 : créer ou remplacer ; 5 : compte de service.
             dynamic task = folder.RegisterTask(name, xml, 6, "SYSTEM", null, 5, null);
             try
@@ -571,11 +701,13 @@ namespace Maj3Clics
         }
         static int Dword(string path, string name) => Value(path, name) is int i ? i : -1;
         static string ReadRaw(string file) => File.ReadAllText(file, Encoding.GetEncoding(28591));
-        static int Sc(string args) => Runner.Run(Path.Combine(Sys32, "sc.exe"), args, 1).ExitCode;
-        static string ServiceSddl(string name)
+
+        static int Sc(string args) { Sc(args, out int code); return code; }
+        static string ServiceSddl(string name) { var text = Sc("sdshow " + name, out int code); return code == 0 ? text.Trim() : null; }
+        static string Sc(string args, out int code)
         {
-            var p = new ProcessStartInfo(Path.Combine(Sys32, "sc.exe"), "sdshow " + name) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true };
-            using (var run = Process.Start(p)) { var text = run.StandardOutput.ReadToEnd().Trim(); run.WaitForExit(); return run.ExitCode == 0 ? text : null; }
+            var info = new ProcessStartInfo(Path.Combine(Sys32, "sc.exe"), args) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true };
+            using (var p = Process.Start(info)) { var text = p.StandardOutput.ReadToEnd(); p.WaitForExit(); code = p.ExitCode; return text; }
         }
 
         /// <summary>Règles actives qui interdisent la sortie à un service de mise à jour.</summary>
