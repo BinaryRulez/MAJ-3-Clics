@@ -1,42 +1,58 @@
 name: Windows
 
+# Pull request: a quick build and test. What passes is kept.
+# Merge: when src/Maj3Clics.csproj holds a version that has no release yet, what the pull request has built and tested is published as it is (.github/plan.sh).
+# The window, and the blocking and repair of Windows Update, are tested beside it in windows-long-test.yml: wait for it when UpdateLock.cs has changed.
+
 on:
   push:
-    branches: [main, 'claude/**']
-    paths: &paths [windows/**, install.ps1, .github/workflows/windows.yml]
+    branches: [main]
+    paths: &paths [windows/**, install.ps1, .github/plan.sh, .github/workflows/windows*.yml]
   pull_request:
     paths: *paths
+  workflow_dispatch:
 
 permissions:
   contents: read
+  actions: read
+  pull-requests: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      publish: ${{ steps.plan.outputs.publish }}
+      run: ${{ steps.plan.outputs.run }}
+      todo: ${{ steps.plan.outputs.todo }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANGELOG: windows/CHANGELOG.md
+        run: bash .github/plan.sh windows/src/Maj3Clics.csproj release-windows
+
   build:
+    needs: plan
+    if: contains(needs.plan.outputs.todo, 'release-windows')
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: windows
-    outputs:
-      version: ${{ steps.package.outputs.version }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
       - run: dotnet run --project tests
-      - name: Build demo
-        run: dotnet build src -c Release -p:Demo=1 -o demo
-      - name: Search, search again, install, search again
-        shell: powershell
-        timeout-minutes: 5
-        run: ./tests/test-window.ps1 -Exe "$pwd\demo\MAJ-3-Clics.exe"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: screens
-          path: windows/screens/
-          if-no-files-found: ignore
       - name: Build release
         run: dotnet build src -c Release --no-incremental
       - name: Build an old version, to test the update
@@ -49,10 +65,6 @@ jobs:
         shell: powershell
         timeout-minutes: 5
         run: ./tests/test-install.ps1 -Exe "$pwd\src\bin\Release\net48\MAJ-3-Clics.exe"
-      - name: Block and restore Windows Update
-        shell: powershell
-        timeout-minutes: 20
-        run: ./tests/test-windows-update.ps1 -Exe "$pwd\src\bin\Release\net48\MAJ-3-Clics.exe"
       - name: Package
         id: package
         shell: pwsh
@@ -65,25 +77,29 @@ jobs:
           $sums | Set-Content dist/SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: dist
+          name: release-windows
           path: windows/dist/
 
   release:
-    needs: build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [plan, build]
+    # The build is skipped when the pull request has done it.
+    if: "!cancelled() && !failure() && needs.plan.outputs.publish == 'true'"
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: dist
+          name: release-windows
           path: dist
+          run-id: ${{ contains(needs.plan.outputs.todo, 'release-windows') && github.run_id || needs.plan.outputs.run }}
+          github-token: ${{ github.token }}
       - name: Publish if this version is new
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.build.outputs.version }}
+          VERSION: ${{ needs.plan.outputs.version }}
         run: |
           if gh release view "v$VERSION" >/dev/null 2>&1; then echo "Already published"; exit 0; fi
           awk -v v="$VERSION" 'index($0, "## [" v "]") == 1 { on = 1; next } on && /^## \[/ { exit } on' windows/CHANGELOG.md > notes.md
@@ -91,15 +107,21 @@ jobs:
           gh release create "v$VERSION" dist/* --latest --target "$GITHUB_SHA" --title "MAJ 3 Clics $VERSION pour Windows" --notes-file notes.md
 
   published:
-    needs: release
+    needs: [plan, release]
+    if: "!cancelled() && needs.release.result == 'success'"
     runs-on: windows-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: old
           path: old
+          run-id: ${{ contains(needs.plan.outputs.todo, 'release-windows') && github.run_id || needs.plan.outputs.run }}
+          github-token: ${{ github.token }}
       - name: Install with the published command, then update an old version
         shell: powershell
         run: ./windows/tests/test-published.ps1 -Old "$pwd\old\MAJ-3-Clics.exe"

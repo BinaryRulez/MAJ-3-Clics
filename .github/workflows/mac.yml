@@ -1,42 +1,52 @@
 name: Mac
 
+# Pull request: a quick build and test. What passes is kept.
+# Merge: when Resources/Info.plist holds a version that has no release yet, what the pull request has built and tested is published as it is (.github/plan.sh).
+# The real search, the window and the Intel Mac are tested beside it in mac-long-test.yml.
+
 on:
   push:
-    branches: [main, 'claude/**']
-    paths: &paths [mac/**, install.sh, .github/workflows/mac.yml]
+    branches: [main]
+    paths: &paths [mac/**, install.sh, .github/plan.sh, .github/workflows/mac*.yml]
   pull_request:
     paths: *paths
+  workflow_dispatch:
 
 permissions:
   contents: read
+  actions: read
+  pull-requests: read
+
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # No window here: on this runner the icon service of macOS never answers and every window waits for it.
-  intel:
-    runs-on: macos-26-intel
-    timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: mac
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      publish: ${{ steps.plan.outputs.publish }}
+      run: ${{ steps.plan.outputs.run }}
+      todo: ${{ steps.plan.outputs.todo }}
     steps:
-      - uses: actions/checkout@v4
-      - name: Unit tests
-        run: swiftc -swift-version 5 Sources/Core/*.swift Tests/main.swift -o "$RUNNER_TEMP/tests" && "$RUNNER_TEMP/tests"
-      - name: Build
-        run: ./compiler.sh
-      - name: Real search, nothing installed
-        timeout-minutes: 10
-        run: |
-          MAJ3_ESSAI="$RUNNER_TEMP/essai" "build/MAJ 3 Clics.app/Contents/MacOS/MAJ 3 Clics" --rapport > "$RUNNER_TEMP/rapport.json"
-          jq -r '"phase: " + .phase, (.jobs[] | "\(.title): \(.state) \(.detail)"), (.checks[] | "  \(.title // .id): \(.level) \(.value)")' "$RUNNER_TEMP/rapport.json"
-          jq -e '.phase == "ready" and (.checks | length) > 5 and ([.jobs[] | select(.state == "done")] | length) >= 4' "$RUNNER_TEMP/rapport.json"
+      - uses: actions/checkout@v7
 
-  # A single job for everything on Apple silicon: these runners can take a long time to get.
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANGELOG: mac/CHANGELOG.md
+          TAG_PREFIX: mac-v
+        run: |
+          sed -n 's/.*<key>CFBundleShortVersionString<.key><string>\([^<]*\)<.*/\1/p' mac/Resources/Info.plist > "$RUNNER_TEMP/version"
+          bash .github/plan.sh "$RUNNER_TEMP/version" release-mac
+
   build:
+    needs: plan
+    if: contains(needs.plan.outputs.todo, 'release-mac')
     runs-on: macos-26
     timeout-minutes: 30
-    outputs:
-      version: ${{ steps.package.outputs.version }}
     defaults:
       run:
         working-directory: mac
@@ -44,31 +54,22 @@ jobs:
       - uses: actions/checkout@v4
       - name: Unit tests
         run: swiftc -swift-version 5 Sources/Core/*.swift Tests/main.swift -o "$RUNNER_TEMP/tests" && "$RUNNER_TEMP/tests"
-      - name: Build
-        run: ./compiler.sh
-      - name: Real search, nothing installed
-        timeout-minutes: 10
-        run: |
-          MAJ3_ESSAI="$RUNNER_TEMP/essai" "build/MAJ 3 Clics.app/Contents/MacOS/MAJ 3 Clics" --rapport > "$RUNNER_TEMP/rapport.json"
-          jq -r '"phase: " + .phase, (.jobs[] | "\(.title): \(.state) \(.detail)"), (.checks[] | "  \(.title // .id): \(.level) \(.value)")' "$RUNNER_TEMP/rapport.json"
-          jq -e '.phase == "ready" and (.checks | length) > 5 and ([.jobs[] | select(.state == "done")] | length) >= 4' "$RUNNER_TEMP/rapport.json"
-      - name: Window with demo data
-        run: DEMO=1 ./compiler.sh && Tests/fenetre.sh
-      - name: Build an old version, to test the update
-        run: |
-          mkdir old dist
-          ARCHS="arm64 x86_64" VERSION=0.0.1 ./compiler.sh
-          ditto -c -k --keepParent "build/MAJ 3 Clics.app" old/MAJ-3-Clics-Mac.zip
       - name: Build release
-        id: package
         run: |
+          mkdir dist
           ARCHS="arm64 x86_64" ./compiler.sh
           lipo "build/MAJ 3 Clics.app/Contents/MacOS/MAJ 3 Clics" -verify_arch arm64 x86_64
           ditto -c -k --keepParent "build/MAJ 3 Clics.app" dist/MAJ-3-Clics-Mac.zip
           (cd dist && shasum -a 256 MAJ-3-Clics-Mac.zip | tee SHA256SUMS.txt)
-          version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Resources/Info.plist)"
-          grep -qF "## [$version]" CHANGELOG.md
-          echo "version=$version" >> "$GITHUB_OUTPUT"
+      # The same app under an old number: building it again would take two minutes.
+      - name: Old version, to test the update
+        run: |
+          mkdir old
+          cp -R "build/MAJ 3 Clics.app" old/
+          /usr/libexec/PlistBuddy -c 'Set :CFBundleShortVersionString 0.0.1' "old/MAJ 3 Clics.app/Contents/Info.plist"
+          codesign --force --sign - "old/MAJ 3 Clics.app"
+          ditto -c -k --keepParent "old/MAJ 3 Clics.app" old/MAJ-3-Clics-Mac.zip
+          rm -r "old/MAJ 3 Clics.app"
       - name: Install, update, reinstall
         timeout-minutes: 5
         run: Tests/installation.sh old/MAJ-3-Clics-Mac.zip dist/MAJ-3-Clics-Mac.zip
@@ -78,25 +79,29 @@ jobs:
           path: mac/old/
       - uses: actions/upload-artifact@v4
         with:
-          name: mac-dist
+          name: release-mac
           path: mac/dist/
 
   release:
-    needs: [intel, build]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [plan, build]
+    # The build is skipped when the pull request has done it.
+    if: "!cancelled() && !failure() && needs.plan.outputs.publish == 'true'"
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: mac-dist
+          name: release-mac
           path: dist
+          run-id: ${{ contains(needs.plan.outputs.todo, 'release-mac') && github.run_id || needs.plan.outputs.run }}
+          github-token: ${{ github.token }}
       - name: Publish if this version is new
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.build.outputs.version }}
+          VERSION: ${{ needs.plan.outputs.version }}
         run: |
           if gh release view "mac-v$VERSION" >/dev/null 2>&1; then echo "Already published"; exit 0; fi
           awk -v v="$VERSION" 'index($0, "## [" v "]") == 1 { on = 1; next } on && /^## \[/ { exit } on' mac/CHANGELOG.md > notes.md
@@ -112,14 +117,20 @@ jobs:
           gh release create "mac-v$VERSION" dist/* --latest=false --target "$GITHUB_SHA" --title "MAJ 3 Clics $VERSION pour Mac" --notes-file notes.md
 
   published:
-    needs: release
+    needs: [plan, release]
+    if: "!cancelled() && needs.release.result == 'success'"
     runs-on: macos-26
     timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: mac-old
           path: old
+          run-id: ${{ contains(needs.plan.outputs.todo, 'release-mac') && github.run_id || needs.plan.outputs.run }}
+          github-token: ${{ github.token }}
       - name: Install with the published command, then update an old version from the app
         run: mac/Tests/publiee.sh old/MAJ-3-Clics-Mac.zip
