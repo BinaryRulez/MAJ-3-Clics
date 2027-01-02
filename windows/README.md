@@ -23,14 +23,14 @@ MAJ 3 Clics cherche ensuite une nouvelle version de lui-même une fois par jour 
 
 Pour relancer une recherche après un premier scan : **Rechercher à nouveau**.
 
-Les applis et les pilotes sont à gauche, les mises à jour de Windows à droite. Tire le bord du bas ou du haut pour changer la hauteur de la fenêtre.
+Les applis et les pilotes sont à gauche, les mises à jour de Windows à droite. **Tout désactiver**, en haut d'une colonne, permet de n'en choisir que quelques-unes ensuite. Tire le bord du bas ou du haut pour changer la hauteur de la fenêtre.
 
 Windows ne redemande plus « Oui » ensuite : l'appli est dans Program Files et se lance par une tâche planifiée avec les droits administrateur.
 Elle démarre avec Windows, cherche une fois par jour et prévient. Elle n'installe jamais seule.
 
 ## Bloquer ou rétablir Windows Update
 
-Clique sur **Réglages Windows Update** dans la colonne Windows, ou clic droit sur l'icône puis **Windows Update…** : une troisième colonne montre l'état de tout ce dont Windows Update a besoin. Chaque élément a son bouton **Bloquer** ou **Rétablir**.
+Clique sur **Réglages** dans la colonne Windows, ou clic droit sur l'icône puis **Windows Update…** : une troisième colonne montre l'état de tout ce dont Windows Update a besoin. Chaque élément a son bouton **Bloquer** ou **Rétablir**.
 - **Tout rétablir** remet les services, stratégies, tâches et fichiers d'origine, même si un autre outil les a changés. Chaque ancienne valeur est notée dans le journal. Un serveur de mise à jour d'entreprise (WSUS) est retiré aussi : ne t'en sers pas sur un PC géré par ton employeur.
 - **Tout bloquer** arrête les services de Windows Update et interdit les mises à jour, sécurité comprise. Le Microsoft Store peut aussi cesser d'installer des applications.
 

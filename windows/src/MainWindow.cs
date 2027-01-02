@@ -19,7 +19,7 @@ namespace Maj3Clics
         readonly Ring _ring = new Ring();
         readonly PillButton _main = new PillButton(), _again = new PillButton { Quiet = true };
         readonly CardList _apps = new CardList { AccessibleName = "Applis et pilotes" }, _windows = new CardList { AccessibleName = "Windows" };
-        readonly PillButton _toggle = new PillButton { Quiet = true };
+        readonly PillButton _toggle = new PillButton { Quiet = true }, _allApps = new PillButton { Quiet = true, Visible = false }, _allWindows = new PillButton { Quiet = true, Visible = false };
         readonly UpdatePanel _settings = new UpdatePanel { Visible = false };
         bool _open;
         readonly LinkLabel _journal = new LinkLabel();
@@ -44,18 +44,20 @@ namespace Maj3Clics
         {
             _ring.Picture = Picture;
             _main.Font = Theme.Font(17, FontStyle.Regular, true);
-            _toggle.Font = Theme.Font(12.5f, FontStyle.Regular, true);
+            _toggle.Font = _allApps.Font = _allWindows.Font = Theme.Font(12.5f, FontStyle.Regular, true);
             _again.Font = Theme.Font(13.5f, FontStyle.Regular, true);
             _again.Text = _again.AccessibleName = "Rechercher à nouveau";
             _journal.Text = "Journal"; _journal.Font = Theme.Font(12.5f); _journal.AutoSize = true;
             _journal.LinkColor = Theme.Dim; _journal.ActiveLinkColor = Theme.Text; _journal.LinkBehavior = LinkBehavior.HoverUnderline;
             _journal.LinkClicked += (s, e) => Open(Log.FilePath);
-            Controls.AddRange(new Control[] { _ring, _main, _again, _apps, _toggle, _windows, _journal, _settings });
+            Controls.AddRange(new Control[] { _ring, _main, _again, _allApps, _apps, _allWindows, _toggle, _windows, _journal, _settings });
             FirstFocus = _main;
 
             _main.Click += (s, e) => OnMain();
             _again.Click += (s, e) => { _main.Focus(); StartSearch(); };
             _apps.Toggled += OnToggled; _windows.Toggled += OnToggled;
+            _allApps.Click += (s, e) => ToggleAll(false);
+            _allWindows.Click += (s, e) => ToggleAll(true);
             _toggle.Click += (s, e) => ShowSettings(!_open);
             _settings.Elsewhere = () => Busy;
             _apps.EmptyText = "Les applis et les pilotes à mettre à jour s'afficheront ici.";
@@ -69,8 +71,8 @@ namespace Maj3Clics
         /// <summary>Ouvre ou ferme la troisième colonne. La fenêtre s'élargit vers la gauche si la place manque à droite.</summary>
         public void ShowSettings(bool open)
         {
-            _toggle.Text = open ? "Fermer les réglages" : "Réglages Windows Update";
-            _toggle.AccessibleName = _toggle.Text;
+            _toggle.Text = open ? "Fermer" : "Réglages";
+            _toggle.AccessibleName = open ? "Fermer les réglages" : "Réglages Windows Update";
             if (open != _open)
             {
                 _open = open;
@@ -100,8 +102,10 @@ namespace Maj3Clics
             _again.Bounds = new Rectangle(HeadX + main + Theme.S(12), Theme.S(143), Math.Min(Theme.S(200), room - main - Theme.S(12)), Theme.S(36));
             _apps.Bounds = new Rectangle(x, top, col, h);
             _windows.Bounds = new Rectangle(second, top, col, h);
-            int button = Math.Min(Theme.S(196), col - Theme.S(80));
-            _toggle.Bounds = new Rectangle(second + col - button, top - Theme.S(42), button, Theme.S(32));
+            int y = top - Theme.S(42), line = Theme.S(32), settings = Theme.S(84), all = Theme.S(122), gap = Theme.S(8);
+            _toggle.Bounds = new Rectangle(second + col - settings, y, settings, line);
+            _allWindows.Bounds = new Rectangle(_toggle.Left - gap - all, y, all, line);
+            _allApps.Bounds = new Rectangle(x + col - all, y, all, line);
             _journal.Location = new Point(x, ClientSize.Height - Theme.S(34));
             int panel = x + Both + Theme.S(Gap), edge = Theme.S(8);
             _settings.Bounds = new Rectangle(panel, Theme.S(52), Math.Max(0, ClientSize.Width - panel - 1), Math.Max(0, ClientSize.Height - Theme.S(52) - edge));
@@ -130,16 +134,18 @@ namespace Maj3Clics
         void Show(Step step, string head, string detail)
         {
             _step = step; _head = head; _detail = detail;
-            _main.Enabled = step != Step.Searching;
+            _main.Enabled = step != Step.Searching && (step != Step.Install || Ready().Count > 0);
             _main.Quiet = step == Step.Installing;
             _apps.Locked = _windows.Locked = Busy;
             // Pas de relecture de _again.Visible : il répond toujours faux quand la fenêtre est cachée.
             bool again = step == Step.Install || step == Step.Reboot;
             _again.Visible = again;
             int n = Ready().Count;
-            _main.Text = step == Step.Searching ? "Recherche en cours…" : step == Step.Install ? (n > 1 ? "Tout mettre à jour (" + n + ")" : "Mettre à jour")
+            _main.Text = step == Step.Searching ? "Recherche en cours…" : step == Step.Install ? (n < 2 ? "Mettre à jour" : Waiting(e => !e.Item.Firmware).All(e => e.Item.Selected) ? "Tout mettre à jour (" + n + ")" : "Mettre à jour (" + n + ")")
                 : step == Step.Installing ? "Arrêter" : step == Step.Reboot ? "Redémarrer le PC" : step == Step.Finished ? "Vérifier à nouveau" : "Rechercher";
             _main.AccessibleName = _main.Text;
+            ShowAll(_allApps, "Applis et pilotes", Waiting(e => !IsWindows(e)));
+            ShowAll(_allWindows, "Windows", Waiting(IsWindows));
             bool failed = _entries.Any(e => e.Item.State == State.Failed);
             if (step == Step.Searching) _ring.Set(-1, Theme.Blue, true);
             else if (step == Step.Installing) _ring.Set(Math.Max(0, _ring.Value), Theme.Green, true);
@@ -149,7 +155,9 @@ namespace Maj3Clics
             StateChanged?.Invoke();
         }
 
-        List<Entry> Ready() => _entries.Where(e => e.Item.Selected && e.Item.Installable && e.Item.State == State.Waiting).ToList();
+        /// <summary>Les mises à jour qui ont un interrupteur, activé ou non.</summary>
+        List<Entry> Waiting(Func<Entry, bool> which) => _entries.Where(e => e.Item.Installable && e.Item.State == State.Waiting && which(e)).ToList();
+        List<Entry> Ready() => Waiting(e => e.Item.Selected);
 
         // ---------- Recherche ----------
 
@@ -182,24 +190,47 @@ namespace Maj3Clics
             return true;
         }
 
-        void ShowReady()
+        void ShowAll(PillButton button, string column, List<Entry> entries)
+        {
+            button.Visible = !Busy && entries.Count > 0;
+            button.Text = entries.Any(e => e.Item.Selected) ? "Tout désactiver" : "Tout activer";
+            button.AccessibleName = button.Text + ", " + column;
+            button.Invalidate();
+        }
+
+        /// <summary>Désactive toute la colonne si une mise à jour y est activée, sinon l'active en entier.</summary>
+        void ToggleAll(bool windows)
+        {
+            if (Busy) return;
+            var entries = Waiting(e => IsWindows(e) == windows);
+            bool on = !entries.Any(e => e.Item.Selected);
+            bool firmware = on && entries.Any(e => e.Item.Firmware) && AcceptFirmware();
+            foreach (var e in entries) e.Item.Selected = on && (!e.Item.Firmware || firmware);
+            ShowReady(true);
+        }
+
+        /// <param name="chosen">Vrai quand l'utilisateur vient de changer un interrupteur.</param>
+        void ShowReady(bool chosen = false)
         {
             int n = Ready().Count, bad = _entries.Count(e => e.Item.State == State.Failed);
             string problems = bad > 0 ? bad + (bad > 1 ? " vérifications ont échoué, voir la liste." : " vérification a échoué, voir la liste.") : null;
             if (n > 0) Show(Step.Install, n + (n > 1 ? " mises à jour prêtes" : " mise à jour prête"), problems ?? "Un clic installe tout ce qui est activé.");
             else if (_reboot) Show(Step.Reboot, "Redémarrage nécessaire", problems ?? "Rien d'autre à installer. Enregistre ton travail, puis redémarre.");
+            else if (chosen && Waiting(e => true).Count > 0) Show(Step.Install, "Rien de choisi", "Active les mises à jour que tu veux installer.");
             else Show(Step.Finished, bad > 0 ? "Vérification incomplète" : "Tout est à jour", problems ?? "Vérifié à " + DateTime.Now.ToString("HH:mm") + ".");
         }
 
         void OnToggled(Entry e)
         {
             var it = e.Item;
-            if (!it.Selected && it.Firmware && MessageBox.Show(this,
-                "Une mise à jour du BIOS coupée en route peut empêcher le PC de démarrer.\n\nGarde le PC branché et ne l'éteins pas, même si l'écran reste noir plusieurs minutes. Elle se termine au redémarrage.\n\nL'ajouter quand même ?",
-                "Mise à jour du BIOS", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            if (!it.Selected && it.Firmware && !AcceptFirmware()) return;
             it.Selected = !it.Selected;
-            ShowReady();
+            ShowReady(true);
         }
+
+        bool AcceptFirmware() => MessageBox.Show(this,
+                "Une mise à jour du BIOS coupée en route peut empêcher le PC de démarrer.\n\nGarde le PC branché et ne l'éteins pas, même si l'écran reste noir plusieurs minutes. Elle se termine au redémarrage.\n\nL'ajouter quand même ?",
+                "Mise à jour du BIOS", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
 
         // ---------- Installation ----------
 
@@ -263,8 +294,8 @@ namespace Maj3Clics
             Theme.Write(g, _head, _headline, Theme.Text, new Rectangle(HeadX, Theme.S(62), w, Theme.S(34)));
             Theme.Write(g, _detail, _text, Theme.Dim, new Rectangle(HeadX, Theme.S(98), w, Theme.S(24)));
             int y = Theme.S(Lists - 42), h = Theme.S(32);
-            Theme.Write(g, "Applis et pilotes", _column, Theme.Text, new Rectangle(x, y, col, h));
-            Theme.Write(g, "Windows", _column, Theme.Text, new Rectangle(x + col + Theme.S(Gap), y, _toggle.Left - x - col - Theme.S(Gap), h));
+            Theme.Write(g, "Applis et pilotes", _column, Theme.Text, new Rectangle(x, y, _allApps.Left - x, h));
+            Theme.Write(g, "Windows", _column, Theme.Text, new Rectangle(x + col + Theme.S(Gap), y, _allWindows.Left - x - col - Theme.S(Gap), h));
             Theme.Write(g, "Version " + typeof(MainWindow).Assembly.GetName().Version.ToString(3), _text, Theme.Dim,
                 new Rectangle(x + Both - Theme.S(160), ClientSize.Height - Theme.S(38), Theme.S(160), Theme.S(24)), TextFormatFlags.Right);
         }

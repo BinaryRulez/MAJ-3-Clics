@@ -42,7 +42,16 @@ try {
     Wait '^Rechercher$' | Out-Null
     if (Find $again) { throw 'Second button visible before the first search' }
     Click '^Rechercher$'
-    Wait '^Tout mettre' | Out-Null; Wait $again | Out-Null; Shot '1-found'
+    Wait '^Tout mettre' | Out-Null; Wait $again | Out-Null; Show-Shot '1-found'
+    # All off, then only Windows back on
+    Click '^Tout d.sactiver, Applis'
+    Wait '^Tout activer, Applis' | Out-Null; Wait '^Mettre . jour$' | Out-Null
+    Click '^Tout d.sactiver, Windows$'
+    $b = Wait '^Mettre . jour$'; if ($b.Current.IsEnabled) { throw 'Nothing is chosen, yet the button is enabled' }
+    Show-Shot '1b-nothing'
+    Click '^Tout activer, Windows$'
+    Wait '^Tout d.sactiver, Windows$' | Out-Null
+    $b = Wait '^Mettre . jour$'; if (-not $b.Current.IsEnabled) { throw 'Windows is chosen, yet the button is disabled' }
     Click $again
     Wait '^Recherche en cours' | Out-Null
     if (Find $again) { throw 'Second button visible during a search' }
