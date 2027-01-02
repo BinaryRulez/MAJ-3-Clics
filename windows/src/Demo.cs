@@ -69,7 +69,7 @@ namespace Maj3Clics
             drv.Items.Add(new UpdateItem { Group = "Pilotes", Title = "Intel(R) UHD Graphics 630", Current = "31.0.101.2145", Available = "31.0.101.2146", Note = "intel.com" });
             drv.Items.Add(new UpdateItem { Group = "Pilotes", Title = "Insyde Software - Firmware - 5.34.1.33", Firmware = true, Selected = false, Note = "BIOS : à activer toi-même" });
             var win = new Fake { Name = "Windows" };
-            win.Items.Add(new UpdateItem { Group = "Windows", Title = "Mise à jour cumulative pour Windows 10 Version 22H2 (exemple)", Note = "Windows Update" });
+            win.Items.Add(new UpdateItem { Group = "Windows", Title = "Mise à jour cumulative pour Windows 10 Version 22H2 pour les systèmes x64, avec les correctifs de sécurité du mois et la pile de maintenance (exemple)", Note = "Windows Update" });
             return new IProvider[] { apps, drv, win, new Fake { Name = "Microsoft Store", Broken = true } };
         }
     }

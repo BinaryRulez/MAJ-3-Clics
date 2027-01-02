@@ -81,6 +81,7 @@ namespace Maj3Clics
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
+            FullText.Begin(this);
             Theme.Smooth(g);
             using (var pen = new Pen(Theme.Line)) g.DrawRectangle(pen, 0, 0, ClientSize.Width - 1, ClientSize.Height - 1);
             g.DrawImage(Picture, Theme.S(18), Theme.S(15), Theme.S(22), Theme.S(22));

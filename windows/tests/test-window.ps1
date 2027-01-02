@@ -52,6 +52,16 @@ try {
     if (Find $again) { throw 'Second button visible before the first search' }
     Click '^Rechercher$'
     Wait '^Tout mettre' | Out-Null; Wait $again | Out-Null; Show-Shot '1-found'
+    # A name that is too long is shown in full under the mouse
+    $b = Box; [T.Mouse]::SetCursorPos([int]$b.X + 560, [int]$b.Y + 254 + 30) | Out-Null
+    for ($i = 0; $i -lt 25 -and -not $tip; $i++) {
+        Start-Sleep -Milliseconds 200
+        $byPid = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::ProcessIdProperty), $app.Id
+        $tip = [Windows.Automation.AutomationElement]::RootElement.FindAll('Descendants', $byPid) | Where-Object { $_.Current.Name -match '^Mise . jour cumulative.*\(exemple\)$' }
+    }
+    Show-Shot '1c-full-text'
+    if (-not $tip) { throw 'The full text is not shown under the mouse' }
+    [T.Mouse]::SetCursorPos(5, 5) | Out-Null
     # All off, then only Windows back on
     Click '^Tout d.sactiver, Applis'
     Wait '^Tout activer, Applis' | Out-Null; Wait '^Mettre . jour$' | Out-Null
