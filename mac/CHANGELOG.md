@@ -1,5 +1,10 @@
 # Changelog, version Mac
 
+## [1.5.1]
+
+- Le bouton « Mettre à jour les éléments sélectionnés » s'affiche en entier.
+- Nouveau bouton « Rechercher à nouveau » en haut de la liste. Il n'y avait qu'une petite flèche dans le coin de la fenêtre.
+
 ## [1.5.0]
 
 - Nouveau bouton en haut de la liste : « Tout désélectionner », qui devient « Tout sélectionner » quand plus rien n'est sélectionné.

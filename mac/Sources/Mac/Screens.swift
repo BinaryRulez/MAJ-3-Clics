@@ -179,7 +179,7 @@ struct TabIcon: View {
 }
 struct MainView: View {
     @ObservedObject var m: Screen
-    static let size = NSSize(width: 940, height: 680), least = NSSize(width: 800, height: 520)
+    static let size = NSSize(width: 940, height: 680), least = NSSize(width: 880, height: 520)
     var body: some View {
         NavigationSplitView {
             List(selection: $m.tab) {
@@ -275,9 +275,8 @@ struct Header: View {
         } end: {
             if m.busy { StopButton(m: m) }
             else if !m.left.isEmpty {
-                // Sur deux lignes, pour laisser sa place au titre.
-                Button { m.go() } label: { Text("Mettre à jour les\néléments sélectionnés").multilineTextAlignment(.center) }
-                    .accessibilityLabel("Mettre à jour les éléments sélectionnés")
+                // Sur une seule ligne : un bouton de macOS coupe la seconde.
+                Button("Mettre à jour les éléments sélectionnés") { m.go() }
                     .buttonStyle(.glassProminent).keyboardShortcut(.defaultAction).disabled(n == 0)
             } else { Button(n > 0 ? "Tout mettre à jour" : "Rechercher") { m.go() }.buttonStyle(.glassProminent).keyboardShortcut(.defaultAction) }
         }
@@ -296,7 +295,7 @@ struct UpdatesView: View {
                     }
                 }
             } else {
-                if m.choices.count > 1 && !m.busy { Section { all } }
+                if !m.busy && !(m.picked.isEmpty && m.left.isEmpty) { Section { all } }
                 ForEach(Self.groups, id: \.0) { g, t in
                     let l = items.filter { ($0.s("group") == "Apple" ? "macOS" : $0.s("group")) == g }
                     if !l.isEmpty { Section(t) { ForEach(l) { item($0) } } }
@@ -308,13 +307,14 @@ struct UpdatesView: View {
         }
         .safeAreaInset(edge: .top, spacing: 0) { Header(m: m) }
     }
-    /// Un seul bouton : il désélectionne tout s'il reste quelque chose de sélectionné, sinon il sélectionne tout.
+    /// Nouvelle recherche, sauf quand le bouton principal la propose déjà. Puis un seul bouton pour la sélection : il désélectionne tout s'il reste quelque chose de sélectionné, sinon il sélectionne tout.
     var all: some View {
         let t = m.choices.count, n = t - m.left.count
         return HStack {
-            Text("\(n) sur \(t) sélectionnée\(n > 1 ? "s" : "")").foregroundStyle(.secondary)
+            if t > 0 { Text("\(n) sur \(t) sélectionnée\(n > 1 ? "s" : "")").foregroundStyle(.secondary) }
             Spacer()
-            Button(n > 0 ? "Tout désélectionner" : "Tout sélectionner") { m.toggleAll(n == 0) }
+            Button("Rechercher à nouveau") { m.send("scan", [:]) }
+            if t > 1 { Button(n > 0 ? "Tout désélectionner" : "Tout sélectionner") { m.toggleAll(n == 0) } }
         }
     }
     func item(_ i: Line) -> some View {
