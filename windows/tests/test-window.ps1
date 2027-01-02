@@ -79,6 +79,17 @@ try {
     Wait '^Red.marrer le PC$' | Out-Null; Wait $again | Out-Null; Shot '3-installed'
     Click $again
     Wait '^Tout mettre' | Out-Null
+    # Stop: the update that has begun ends, the others stay ready
+    Click '^Tout mettre'
+    Start-Sleep -Milliseconds 700; Show-Shot '3a-locked'
+    foreach ($name in $again, '^Tout d.sactiver, Applis') { $b = Wait $name; if ($b.Current.IsEnabled) { throw "$name is enabled during the updates" } }
+    Click '^Arr.ter$'
+    $b = Wait '^Arr.t en cours'; if ($b.Current.IsEnabled) { throw 'The stop button can be clicked twice' }
+    Show-Shot '3a-stopping'
+    Wait '^Tout mettre . jour \(4\)$' | Out-Null; Show-Shot '3a-stopped'
+    Click $again
+    Wait '^Recherche en cours' | Out-Null
+    Wait '^Tout mettre' | Out-Null
     # The third column opens and closes
     $narrow = (Box).Width
     Click '^R.glages Windows Update$'

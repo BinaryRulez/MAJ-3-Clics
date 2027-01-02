@@ -88,7 +88,7 @@ namespace Maj3Clics
                     int rank = n;
                     Action<string, int> progress = (msg, pct) =>
                     {
-                        e.Item.State = State.Running;
+                        e.Item.State = State.Running; e.Item.Problem = false;
                         e.Item.Message = pct >= 0 ? msg + ", " + pct + " %" : msg;
                         changed(e, rank, pct);
                     };

@@ -21,6 +21,8 @@ MAJ 3 Clics cherche ensuite une nouvelle version de lui-même une fois par jour 
 1. Clique sur **Rechercher**, puis **Tout mettre à jour**.
 2. Clique sur **Redémarrer le PC** si le bouton le propose.
 
+**Arrêter** laisse finir la mise à jour commencée, puis annule les suivantes.
+
 Pour relancer une recherche après un premier scan : **Rechercher à nouveau**.
 
 Les applis et les pilotes sont à gauche, les mises à jour de Windows à droite. **Tout désactiver**, en haut d'une colonne, permet de n'en choisir que quelques-unes ensuite. Tire le bord du bas ou du haut pour changer la hauteur de la fenêtre.

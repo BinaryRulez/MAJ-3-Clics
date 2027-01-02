@@ -32,8 +32,8 @@ namespace Maj3Clics
         public object Tag;
         public State State = State.Waiting;
         public string Message = "";
-        /// <summary>Vrai quand la désinstallation a échoué : Message dit pourquoi, et la mise à jour reste possible.</summary>
-        public bool StillThere;
+        /// <summary>Vrai quand la mise à jour ou la désinstallation a échoué : Message dit pourquoi, et on peut réessayer.</summary>
+        public bool Problem;
         /// <summary>Désinstallation en cours ou en attente : ligne grisée, hors des mises à jour.</summary>
         public bool Removing;
     }

@@ -23,7 +23,7 @@ namespace Maj3Clics
             }
             public Result Install(UpdateItem i, Action<string, int> p)
             {
-                for (int k = 0; k <= 100; k += 25) { p("Téléchargement 12 Mo", k); Thread.Sleep(60); }
+                for (int k = 0; k <= 100; k += 25) { p("Téléchargement 12 Mo", k); Thread.Sleep(400); }
                 if (i.Title.StartsWith("VLC")) return WingetProvider.Explain(unchecked((int)0x8A150103));
                 if (i.Title.Contains("GTX")) return new Result(State.NeedsReboot, "Installé, redémarrage nécessaire");
                 return new Result(State.Done, "À jour");

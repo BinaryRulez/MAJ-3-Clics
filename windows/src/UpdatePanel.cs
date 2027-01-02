@@ -69,9 +69,14 @@ namespace Maj3Clics
 
         void Lock(bool on)
         {
-            _restore.Enabled = _block.Enabled = _again.Enabled = !on;
+            _again.Enabled = !on;
+            on |= Elsewhere();
+            _restore.Enabled = _block.Enabled = !on;
             foreach (var r in _list.Controls.OfType<Row>()) r.Enabled = !on;
         }
+
+        /// <summary>Grise ou rend les boutons quand une recherche ou une installation commence ou finit.</summary>
+        public void FollowWork() { if (!Changing && !_checking) Lock(false); }
 
         public async void Check()
         {
