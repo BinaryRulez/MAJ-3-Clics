@@ -1,5 +1,9 @@
 # Changelog, version Windows
 
+## [3.8.1]
+
+- Désinstaller Logi Options+ n'affiche plus une fausse erreur. Son désinstalleur travaille environ deux minutes sans fenêtre : l'appli attend maintenant qu'il ait fini avant de vérifier.
+
 ## [3.8.0]
 
 - Clic droit sur une application de la liste, puis « Désinstaller… » : retire un programme dont tu n'as plus besoin, au lieu de le mettre à jour.

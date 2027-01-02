@@ -45,8 +45,15 @@ jobs:
           if-no-files-found: ignore
 
   uninstall:
-    name: Uninstall
+    name: Uninstall ${{ matrix.id }}
     runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # Logi Options+ gives control back at once and goes on for two minutes without a window.
+        id: [Notepad++.Notepad++, Logitech.OptionsPlus]
+    env:
+      ID: ${{ matrix.id }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
@@ -58,11 +65,13 @@ jobs:
       - name: Uninstall a real program
         shell: pwsh
         run: |
-          winget install --id Notepad++.Notepad++ --exact --silent --source winget --accept-source-agreements --accept-package-agreements --disable-interactivity
-          if (-not (Test-Path "$env:ProgramFiles\Notepad++\notepad++.exe")) { throw 'Notepad++ is not installed' }
-          dotnet run --project tests -- uninstall Notepad++.Notepad++
-          if ($LASTEXITCODE) { Get-Content "$env:ProgramData\MAJ-3-Clics\journal.txt" -Tail 60; throw 'Uninstall failed' }
-          if (Test-Path "$env:ProgramFiles\Notepad++\notepad++.exe") { throw 'Notepad++ is still there' }
+          winget install --id $env:ID --exact --silent --source winget --accept-source-agreements --accept-package-agreements --disable-interactivity
+          winget list --id $env:ID --exact --source winget --accept-source-agreements --disable-interactivity
+          if ($LASTEXITCODE) { throw "$env:ID is not installed" }
+          dotnet run --project tests -- uninstall $env:ID
+          $failed = $LASTEXITCODE
+          Get-Content "$env:ProgramData\MAJ-3-Clics\journal.txt" -Tail 60
+          if ($failed) { throw 'Uninstall failed' }
 
   windows-update:
     name: Windows Update

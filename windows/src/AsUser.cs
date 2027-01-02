@@ -9,7 +9,7 @@ namespace Maj3Clics
     public static class AsUser
     {
         /// <summary>Attend la fin et rend le code de sortie. La commande passe par cmd : elle ne doit contenir que du texte sûr.</summary>
-        public static int Run(string command, int timeoutMinutes)
+        public static int Run(string command, int timeoutMinutes, Job job = null)
         {
             Log.Write("Commande, sans droits administrateur : " + command);
             IntPtr process = IntPtr.Zero, token = IntPtr.Zero, copy = IntPtr.Zero;
@@ -26,6 +26,7 @@ namespace Maj3Clics
                 var line = new System.Text.StringBuilder("cmd.exe /d /s /c \"" + command + "\"", 2048);
                 Check(CreateProcessWithTokenW(copy, 1, System.IO.Path.Combine(Environment.SystemDirectory, "cmd.exe"), line,
                     0x08000000, IntPtr.Zero, Environment.SystemDirectory, ref start, out info)); // CREATE_NO_WINDOW
+                job?.Add(info.Process);
                 if (WaitForSingleObject(info.Process, (uint)timeoutMinutes * 60000) != 0)
                     throw new TimeoutException("Toujours en cours après " + timeoutMinutes + " minutes.");
                 Check(GetExitCodeProcess(info.Process, out int code));
