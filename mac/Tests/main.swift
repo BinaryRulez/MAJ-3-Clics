@@ -166,7 +166,7 @@ final class Fake: Provider {
 for close in [false, true] {
     let e = Engine(); let sem = DispatchSemaphore(value: 0); var events: [String] = []
     e.makeProviders = { _ in [Fake("store", ["S"]) { _ in Outcome(state: .user, message: "") }, Fake("ko", []) { _ in throw Fail("") },
-                              Fake("a", ["Bonne", "Mauvaise", "Ouverte", "Majeure"]) { if $0.title == "Mauvaise" { throw Fail("cassé") }; return Outcome(state: .done, message: "ok") }] }
+                              Fake("a", ["Bonne", "Mauvaise", "Ouverte", "Majeure"]) { if $0.title == "Mauvaise" { _ = try Shell.run("/bin/sh", ["-c", "echo raison du programme >&2; exit 3", NSHomeDirectory()]); throw Fail("cassé") }; return Outcome(state: .done, message: "ok") }] }
     e.openApps = { ["/A/Ouverte.app"] }; e.quit = { events.append("quit " + $0); return true }; e.reopen = { events.append("open " + $0) }
     e.finished = { t, _, _ in events.append(t); sem.signal() }
     e.scan(); sem.wait(); eq(e.phase, .ready, "phase"); eq(e.items.count, 5, "éléments"); eq(e.jobs.first { $0.id == "ko" }?.state, .failed, "source en panne visible")
@@ -178,6 +178,9 @@ for close in [false, true] {
     e.selectAll(true); eq(e.items.first { $0.title == "Majeure" }?.selected, true, "reste à faire"); eq(e.items.first { $0.title == "Bonne" }?.state, .done, "déjà fait")
     let st = Dictionary(uniqueKeysWithValues: e.items.map { ($0.title, $0.state) })
     eq(st, ["S": .user, "Bonne": .done, "Mauvaise": .failed, "Ouverte": close ? .done : .skipped, "Majeure": .waiting], "résultats")
+    let r = e.items.first { $0.title == "Mauvaise" }?.report ?? ""
+    eq(["cassé", "Mauvaise", "macOS ", "Étape : x", "Code 3 : /bin/sh", "raison du programme"].filter { !r.contains($0) }, [], "détail de l'échec")
+    eq(e.items.first { $0.title == "Bonne" }?.report, "", "pas de détail sans échec"); eq(r.contains(NSHomeDirectory()), false, "sans le nom du compte")
     eq(e.jobs.last?.title, "S", "fenêtres Apple en dernier"); eq(events.contains("quit /A/Ouverte.app"), close, "fermeture"); eq(events.contains("open /A/Ouverte.app"), close, "réouverture")
     eq(JSONSerialization.isValidJSONObject(e.snapshot()), true, "json")
 }

@@ -24,7 +24,10 @@ enum Shell {
         p.environment = e
         p.standardInput = FileHandle.nullDevice
         p.standardOutput = out
-        p.standardError = mergeErrors ? out : FileHandle.nullDevice
+        // Pendant une installation, les erreurs d'un programme qui échoue vont dans le journal.
+        let errors = !mergeErrors && Log.recording ? Pipe() : nil
+        if mergeErrors { p.standardError = out } else if let e = errors { p.standardError = e } else { p.standardError = FileHandle.nullDevice }
+        var said = Data()
         let done = DispatchSemaphore(value: 0), eof = DispatchSemaphore(value: 0)
         p.terminationHandler = { _ in done.signal() }
         let lock = NSLock()
@@ -32,6 +35,13 @@ enum Shell {
         try p.run()
         if stoppable { current.set(p) }
         defer { if stoppable { current.set(nil) } }
+        let quiet = DispatchSemaphore(value: 0)
+        if let h = errors?.fileHandleForReading {
+            DispatchQueue.global().async {
+                while true { let d = h.availableData; if d.isEmpty { break }; lock.lock(); if said.count < 20_000 { said.append(d) }; lock.unlock() }
+                quiet.signal()
+            }
+        }
         let h = out.fileHandleForReading
         DispatchQueue.global().async {
             while true {
@@ -52,11 +62,17 @@ enum Shell {
         if done.wait(timeout: .now() + timeout) == .timedOut {
             p.terminate()
             if done.wait(timeout: .now() + 5) == .timedOut { kill(p.processIdentifier, SIGKILL) }
+            if Log.recording { Log.write("Sans réponse après \(Int(timeout)) s : \(([exe] + args).joined(separator: " "))") }
             throw Fail("Pas de réponse après \(Int(timeout)) secondes.")
         }
         // Un programme enfant peut garder la sortie ouverte : attente bornée.
         _ = eof.wait(timeout: .now() + 2)
         lock.lock(); let text = String(decoding: data, as: UTF8.self); lock.unlock()
+        if p.terminationStatus != 0 && Log.recording {
+            if errors != nil { _ = quiet.wait(timeout: .now() + 2) }
+            lock.lock(); let e = String(decoding: said, as: UTF8.self); lock.unlock()
+            Log.write("Code \(p.terminationStatus) : \(([exe] + args).joined(separator: " "))\n" + (text + e).trimmingCharacters(in: .whitespacesAndNewlines).suffix(3000))
+        }
         return ShellResult(code: p.terminationStatus, out: text)
     }
 

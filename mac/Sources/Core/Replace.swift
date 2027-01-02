@@ -28,6 +28,9 @@ enum Replace {
 
         progress("Téléchargement", 0)
         let file = try Web.download(req.url, to: tmp, stop: stop) { m, p in progress(m, p < 0 ? -1 : p * 70 / 100) }
+        let size = (try? fm.attributesOfItem(atPath: file.path))?[.size] as? Int ?? 0
+        let first = (try? FileHandle(forReadingFrom: file)).map { h in h.readData(ofLength: 8).map { String(format: "%02x", $0) }.joined() } ?? ""
+        Log.write("Fichier reçu : \(req.url.absoluteString), \(size) octets, début \(first), type \(kind(file))")
         progress("Vérification du fichier", 72)
         try check(file, req, app)
 
@@ -68,7 +71,7 @@ enum Replace {
     static func unpack(_ file: URL, into box: URL, mounted: (String) -> Void) throws -> String {
         func run(_ tool: String, _ args: [String], errors: Bool = true) throws -> String {
             let r = try Shell.run(tool, args, timeout: 600, mergeErrors: errors)
-            if !r.ok { Log.write("\(tool), code \(r.code) : \(r.out.prefix(500))"); throw Fail(unreadable) }
+            if !r.ok { throw Fail(unreadable) }
             return r.out
         }
         let k = kind(file)

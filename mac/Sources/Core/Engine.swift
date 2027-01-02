@@ -265,16 +265,23 @@ final class Engine {
                     if !closed { finish(i, Outcome(state: .failed, message: "L'appli ne se ferme pas : enregistre ton travail puis relance")); continue }
                 }
                 say(i.title + " : début")
-                mutate { i.state = .running; i.message = "Préparation" }
+                mutate { i.state = .running; i.message = "Préparation"; i.report = "" }
+                Log.record()
+                var step = ""
                 job(i.id, .running, "Préparation")
                 var out: Outcome
                 do {
                     out = try p.install(i) { [self] m, pct in
+                        // Une ligne par étape, pas par pour cent.
+                        let s = m.components(separatedBy: ",")[0]
+                        if s != step { step = s; Log.write("Étape : " + s) }
                         mutate { i.message = pct >= 0 ? "\(m), \(pct) %" : m }
                         job(i.id, .running, m, pct)
                     }
                 } catch { out = shouldStop ? Outcome(state: .skipped, message: "Arrêté") : Outcome(state: .failed, message: error.localizedDescription) }
                 if closed, let a = i.appPath { reopen(a) }
+                let said = Log.recorded()
+                if out.state == .failed { mutate { i.report = report(i, out.message, said) } }
                 finish(i, out)
             }
             let ok = list.filter { $0.state == .done }.count, ko = list.filter { $0.state == .failed }.count, you = list.filter { $0.state == .user }.count
@@ -285,11 +292,21 @@ final class Engine {
         }
     }
 
+    /// Ce qu'il faut pour comprendre un échec sans avoir le Mac sous la main. Le nom du compte n'y figure pas.
+    private func report(_ i: UpdateItem, _ why: String, _ said: [String]) -> String {
+        let m = identity, v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
+        let about = ["Échec d'une mise à jour dans MAJ 3 Clics \(v) pour Mac",
+                     "Élément : \(i.title), \(i.current) vers \(i.available)", "Raison affichée : \(why)",
+                     "Source : \(i.group), \(i.id)", "Emplacement : \(i.appPath ?? "aucun")",
+                     "Mac : \([m.model, m.chip, m.memory].filter { !$0.isEmpty }.joined(separator: ", ")), macOS \(system.osVersion), puce \(system.arm ? "Apple" : "Intel")"]
+        let more = i.payload.sorted { $0.key < $1.key }.filter { !$0.value.isEmpty }.map { "  \($0.key) : \($0.value)" }
+        return (about + more + ["", "Journal de cette mise à jour :"] + said).joined(separator: "\n").replacingOccurrences(of: NSHomeDirectory(), with: "~")
+    }
     private func finish(_ i: UpdateItem, _ o: Outcome) {
         mutate {
             i.state = o.state; i.message = o.message
             if o.state == .done || o.state == .failed {
-                history.insert(["at": Date().timeIntervalSince1970, "title": i.title, "from": i.current, "to": i.available, "ok": o.state == .done, "message": o.message], at: 0)
+                history.insert(["at": Date().timeIntervalSince1970, "title": i.title, "from": i.current, "to": i.available, "ok": o.state == .done, "message": o.message, "report": i.report], at: 0)
                 if history.count > 200 { history.removeLast(history.count - 200) }
             }
         }
