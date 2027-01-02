@@ -151,7 +151,12 @@ for close in [false, true] {
     e.openApps = { ["/A/Ouverte.app"] }; e.quit = { events.append("quit " + $0); return true }; e.reopen = { events.append("open " + $0) }
     e.finished = { t, _, _ in events.append(t); sem.signal() }
     e.scan(); sem.wait(); eq(e.phase, .ready, "phase"); eq(e.items.count, 5, "éléments"); eq(e.jobs.first { $0.id == "ko" }?.state, .failed, "source en panne visible")
+    let usual = e.items.filter { $0.selected }.map { $0.title }
+    e.selectAll(false); eq(e.items.filter { $0.selected }.count, 0, "tout désélectionner")
+    e.selectAll(true); eq(e.items.filter { $0.selected }.count, 5, "tout sélectionner")
+    for i in e.items { e.select(i.id, usual.contains(i.title)) }
     e.install(closeApps: close); sem.wait()
+    e.selectAll(true); eq(e.items.first { $0.title == "Majeure" }?.selected, true, "reste à faire"); eq(e.items.first { $0.title == "Bonne" }?.state, .done, "déjà fait")
     let st = Dictionary(uniqueKeysWithValues: e.items.map { ($0.title, $0.state) })
     eq(st, ["S": .user, "Bonne": .done, "Mauvaise": .failed, "Ouverte": close ? .done : .skipped, "Majeure": .waiting], "résultats")
     eq(e.jobs.last?.title, "S", "fenêtres Apple en dernier"); eq(events.contains("quit /A/Ouverte.app"), close, "fermeture"); eq(events.contains("open /A/Ouverte.app"), close, "réouverture")

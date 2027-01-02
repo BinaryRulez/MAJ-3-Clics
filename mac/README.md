@@ -28,7 +28,7 @@ MAJ 3 Clics cherche une nouvelle version de lui-même une fois par jour. Clique 
 
 ## Utiliser
 
-1. Clique sur **Rechercher**, puis **Tout mettre à jour**.
+1. Clique sur **Rechercher**, puis **Tout mettre à jour**. Pour n'en choisir que quelques-unes : **Tout désélectionner**, puis sélectionne-les.
 2. Si une étape a besoin d'Apple (redémarrage, App Store), l'appli ouvre la bonne fenêtre et te dit où cliquer.
 
 - **Santé** : batterie, disque, mémoire, sauvegarde, sécurité, plantages et services qui s'emballent.
