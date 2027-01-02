@@ -83,6 +83,13 @@ try {
     Wait '^Tout mettre . jour \(4\)$' | Out-Null; Show-Shot '2c-searched'
     Start-Sleep 5; Show-Shot '2d-still-there'
     Wait '^Mettre . jour \(4\)$' | Out-Null
+    # The failed row gives its detail: VLC is fifth, after four ordinary rows
+    $b = Box; [Windows.Forms.Clipboard]::Clear()
+    [T.Mouse]::SetCursorPos([int]$b.X + 24 + 120, [int]$b.Y + 254 + 4 * 74 + 66 + 8) | Out-Null; Start-Sleep -Milliseconds 300
+    [T.Mouse]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); [T.Mouse]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 700
+    Show-Shot '2d-copied'
+    $text = [Windows.Forms.Clipboard]::GetText(); Write-Host $text
+    if ($text -notmatch 'VLC media player' -or $text -notmatch '3\.0\.21') { throw 'The detail was not copied' }
     Uninstall 0 'Chrome'
     Click '^Mettre . jour \(3\)$'   # the updates wait for the end of the uninstall
     Start-Sleep 1; Show-Shot '2e-waiting'

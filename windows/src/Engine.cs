@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 using System.Threading;
 
 namespace Maj3Clics
@@ -39,12 +40,16 @@ namespace Maj3Clics
             foreach (var p in Providers())
             {
                 step(p.Name);
+                Log.Copy = new StringBuilder();
                 try { found.AddRange(p.Scan().Select(i => new Entry(p, i))); }
                 catch (Exception ex)
                 {
                     Log.Write(p.Name + " : " + ex);
-                    found.Add(new Entry(p, new UpdateItem { Group = p.Name, Title = p.Name, Installable = false, Selected = false, State = State.Failed, Message = "Non vérifié : " + Reason(ex) }));
+                    var bad = new UpdateItem { Group = p.Name, Title = p.Name, Installable = false, Selected = false, State = State.Failed, Message = "Non vérifié : " + Reason(ex) };
+                    bad.Detail = Report.Build("Recherche", bad, bad.Message, Log.Copy.ToString());
+                    found.Add(new Entry(p, bad));
                 }
+                finally { Log.Copy = null; }
             }
             foreach (var f in found) Log.Write("Trouvé : " + f.Item.Title + " | " + f.Item.Current + " -> " + f.Item.Available + (f.Item.Installable ? "" : " (non installable)") + (f.Item.Selected ? "" : " (non coché)"));
             return found;
@@ -56,6 +61,7 @@ namespace Maj3Clics
         public static Result Uninstall(Entry e, Action<string> progress)
         {
             while (!Gate.Wait(500)) progress("Désinstallation en attente");
+            Log.Copy = new StringBuilder();
             Log.Write("=== Désinstallation : " + e.Item.Title + " " + e.Item.Current + " ===");
             Native.KeepAwake(true);
             Result r;
@@ -63,6 +69,8 @@ namespace Maj3Clics
             catch (Exception ex) { Log.Write(e.Item.Title + " : " + ex); r = new Result(State.Failed, Reason(ex)); }
             finally { Native.KeepAwake(false); Gate.Release(); }
             Log.Write(e.Item.Title + " : " + r.State + ", " + r.Message);
+            if (r.State == State.Failed) e.Item.Detail = Report.Build("Désinstallation", e.Item, r.Message, Log.Copy.ToString());
+            Log.Copy = null;
             return r;
         }
 
@@ -88,7 +96,7 @@ namespace Maj3Clics
                     int rank = n;
                     Action<string, int> progress = (msg, pct) =>
                     {
-                        e.Item.State = State.Running; e.Item.Problem = false;
+                        e.Item.State = State.Running; e.Item.Problem = false; e.Item.Detail = null;
                         e.Item.Message = pct >= 0 ? msg + ", " + pct + " %" : msg;
                         changed(e, rank, pct);
                     };
@@ -101,10 +109,13 @@ namespace Maj3Clics
                     }
                     if (sum.Stopped) { e.Item.State = State.Waiting; e.Item.Message = ""; changed(e, rank, 0); break; }
                     Result r;
+                    Log.Copy = new StringBuilder();
                     try { r = e.Provider.Install(e.Item, progress); }
                     catch (Exception ex) { Log.Write(e.Item.Title + " : " + ex); r = new Result(State.Failed, Reason(ex)); }
                     finally { Gate.Release(); }
                     Log.Write(e.Item.Title + " : " + r.State + ", " + r.Message);
+                    if (r.State == State.Failed) e.Item.Detail = Report.Build("Mise à jour", e.Item, r.Message, Log.Copy.ToString());
+                    Log.Copy = null;
                     e.Item.State = r.State; e.Item.Message = r.Message;
                     if (r.State == State.Done || r.State == State.NeedsReboot) sum.Done++;
                     if (r.State == State.Failed) sum.Failed++;

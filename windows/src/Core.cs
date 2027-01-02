@@ -34,6 +34,8 @@ namespace Maj3Clics
         public string Message = "";
         /// <summary>Vrai quand la mise à jour ou la désinstallation a échoué : Message dit pourquoi, et on peut réessayer.</summary>
         public bool Problem;
+        /// <summary>Après un échec, le texte de « Copier le détail » ; sinon nul.</summary>
+        public string Detail;
         /// <summary>Désinstallation en cours ou en attente : ligne grisée, hors des mises à jour.</summary>
         public bool Removing;
     }
@@ -66,16 +68,20 @@ namespace Maj3Clics
     public static class Log
     {
         static readonly object Gate = new object();
+        /// <summary>Copie de ce que ce fil d'exécution écrit, pour le détail d'un échec.</summary>
+        [ThreadStatic] public static StringBuilder Copy;
         public static readonly string Folder = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "MAJ-3-Clics");
         public static readonly string FilePath = Path.Combine(Folder, "journal.txt");
 
         public static void Write(string text)
         {
+            var copy = Copy;
             try
             {
                 lock (Gate)
                 {
+                    copy?.AppendLine(DateTime.Now.ToString("HH:mm:ss") + "  " + text);
                     Directory.CreateDirectory(Folder);
                     File.AppendAllText(FilePath,
                         DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "  " + text + Environment.NewLine, Encoding.UTF8);

@@ -175,7 +175,7 @@ namespace Maj3Clics
     sealed class CardList : Control
     {
         List<Entry> _rows = new List<Entry>();
-        int _scroll, _hover = -1, _focus = -1;
+        int _scroll, _hover = -1, _focus = -1, _hoverCopy = -1;
         bool _drag;
         readonly Font _title = Theme.Font(14.5f, FontStyle.Regular, true), _sub = Theme.Font(12.5f);
         public bool Locked;
@@ -191,13 +191,19 @@ namespace Maj3Clics
 
         static int RowH => Theme.S(66);
         static int Gap => Theme.S(8);
-        int Total => _rows.Count * (RowH + Gap);
+        /// <summary>Une ligne en échec est plus haute, pour son bouton « Copier le détail ».</summary>
+        int HeightOf(int i) => RowH + (_rows[i].Item.Detail != null ? Theme.S(34) : 0);
+        int TopOf(int i) { int y = 0; for (int k = 0; k < i; k++) y += HeightOf(k) + Gap; return y; }
+        int Total => TopOf(_rows.Count);
+        Rectangle CopyBox(int i) => new Rectangle(Theme.S(62), TopOf(i) - _scroll + RowH - Theme.S(4), Theme.S(132), Theme.S(28));
+        int CopyAt(Point p) { int i = At(p); return i >= 0 && _rows[i].Item.Detail != null && CopyBox(i).Contains(p) ? i : -1; }
         int MaxScroll => Math.Max(0, Total - Gap - Height);
 
         public CardList()
         {
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.Selectable, true);
             BackColor = Theme.Back; TabStop = true;
+            _copyTimer.Tick += (s, e) => { _copyTimer.Stop(); _copied = null; Invalidate(); };
             AccessibleRole = AccessibleRole.List; AccessibleName = "Mises à jour";
         }
 
@@ -210,31 +216,55 @@ namespace Maj3Clics
         {
             int i = _rows.IndexOf(e);
             if (i < 0) return;
-            int top = i * (RowH + Gap);
+            int top = TopOf(i), height = HeightOf(i);
             if (top < _scroll) _scroll = top;
-            else if (top + RowH > _scroll + Height) _scroll = top + RowH - Height;
+            else if (top + height > _scroll + Height) _scroll = top + height - Height;
             Invalidate();
         }
 
         void ScrollTo(int v) { _scroll = Math.Max(0, Math.Min(MaxScroll, v)); Invalidate(); }
         protected override void OnResize(EventArgs e) { ScrollTo(_scroll); base.OnResize(e); }
         protected override void OnMouseWheel(MouseEventArgs e) { ScrollTo(_scroll - Math.Sign(e.Delta) * (RowH + Gap)); base.OnMouseWheel(e); }
-        int At(Point p) { int i = (p.Y + _scroll) / (RowH + Gap); return p.Y + _scroll >= 0 && i < _rows.Count && (p.Y + _scroll) % (RowH + Gap) < RowH ? i : -1; }
+        int At(Point p)
+        {
+            int y = p.Y + _scroll;
+            for (int i = 0; i < _rows.Count && y >= 0; y -= HeightOf(i) + Gap, i++) if (y < HeightOf(i)) return i;
+            return -1;
+        }
+
+        Entry _copied;
+        string _copyText;
+        readonly Timer _copyTimer = new Timer { Interval = 2000 };
+
+        public void CopyDetail(Entry e)
+        {
+            if (e.Item.Detail == null) return;
+            // Un autre programme peut tenir le presse-papiers un instant : quelques essais.
+            try { Clipboard.SetDataObject(e.Item.Detail, true, 5, 100); _copyText = "Copié"; }
+            catch (System.Runtime.InteropServices.ExternalException ex) { Log.Write("Copie impossible : " + ex.Message); _copyText = "Échec, réessaie"; }
+            _copied = e; _copyTimer.Stop(); _copyTimer.Start(); Invalidate();
+        }
+
 
         protected override void OnMouseMove(MouseEventArgs e)
         {
             if (_drag) { ScrollTo((int)((long)(e.Y - Height * Height / Math.Max(1, Total) / 2) * Total / Math.Max(1, Height))); return; }
             int h = At(e.Location);
-            if (h != _hover) { _hover = h; Invalidate(); }
-            Cursor = h >= 0 && CanToggle(_rows[h]) ? Cursors.Hand : Cursors.Default;
+            int copy = CopyAt(e.Location);
+            if (h != _hover || copy != _hoverCopy) { _hover = h; _hoverCopy = copy; Invalidate(); }
+            Cursor = copy >= 0 || h >= 0 && CanToggle(_rows[h]) ? Cursors.Hand : Cursors.Default;
             base.OnMouseMove(e);
         }
 
-        protected override void OnMouseLeave(EventArgs e) { _hover = -1; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hover = _hoverCopy = -1; Invalidate(); base.OnMouseLeave(e); }
         protected override void OnMouseDown(MouseEventArgs e) { Focus(); _drag = MaxScroll > 0 && e.X > Width - Theme.S(12); base.OnMouseDown(e); }
         protected override void OnMouseUp(MouseEventArgs e)
         {
-            if (!_drag && e.Button == MouseButtons.Left) Toggle(At(e.Location));
+            if (!_drag && e.Button == MouseButtons.Left)
+            {
+                int copy = CopyAt(e.Location);
+                if (copy >= 0) CopyDetail(_rows[copy]); else Toggle(At(e.Location));
+            }
             if (!_drag && e.Button == MouseButtons.Right) AskMenu(At(e.Location), e.Location);
             _drag = false;
             base.OnMouseUp(e);
@@ -252,10 +282,11 @@ namespace Maj3Clics
                 Reveal(_rows[_focus]);
             }
             else if (e.KeyCode == Keys.Space) Toggle(_focus);
+            else if (e.KeyCode == Keys.C && e.Control && _focus >= 0) CopyDetail(_rows[_focus]);
             else if ((e.KeyCode == Keys.Apps || e.KeyCode == Keys.F10 && e.Shift) && _focus >= 0)
             {
                 Reveal(_rows[_focus]);
-                AskMenu(_focus, new Point(Theme.S(62), _focus * (RowH + Gap) - _scroll + RowH / 2));
+                AskMenu(_focus, new Point(Theme.S(62), TopOf(_focus) - _scroll + RowH / 2));
                 e.Handled = true;
             }
             base.OnKeyDown(e);
@@ -283,12 +314,13 @@ namespace Maj3Clics
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.WordBreak);
                 return;
             }
+            _scroll = Math.Min(_scroll, MaxScroll); // une ligne a pu raccourcir
             int bar = MaxScroll > 0 ? Theme.S(12) : 0;
             for (int i = 0; i < _rows.Count; i++)
             {
-                int y = i * (RowH + Gap) - _scroll;
-                if (y > Height || y + RowH < 0) continue;
-                PaintRow(g, _rows[i].Item, new Rectangle(0, y, Width - bar, RowH), i);
+                int y = TopOf(i) - _scroll, h = HeightOf(i);
+                if (y > Height || y + h < 0) continue;
+                PaintRow(g, _rows[i].Item, new Rectangle(0, y, Width - bar, h), i);
             }
             if (bar > 0)
             {
@@ -307,6 +339,14 @@ namespace Maj3Clics
             bool updating = Installing && it.State == State.Running && !it.Removing;
             if (updating)
                 using (var p = Theme.Round(new RectangleF(r.X + 1, r.Y + 1, r.Width - 2, r.Height - 2), Theme.S(14))) using (var pen = new Pen(Theme.Blue, Theme.S(1.5f))) g.DrawPath(pen, p);
+            if (it.Detail != null)
+            {
+                var box = CopyBox(index);
+                Theme.Fill(g, box, box.Height / 2f, index == _hoverCopy ? Theme.Dim : Theme.Line);
+                FullText.Zone(box);
+                Theme.Write(g, _rows[index] == _copied ? _copyText : "Copier le détail", _sub, index == _hoverCopy ? Theme.Back : Theme.Text, box, TextFormatFlags.HorizontalCenter);
+            }
+            r.Height = RowH; // le reste se place comme sur une ligne ordinaire
             Kind(it, out var tint, out var glyph);
             if (it.Removing || skipped) tint = Theme.Dim;
             int d = Theme.S(36);
@@ -353,6 +393,6 @@ namespace Maj3Clics
             using (var b = new SolidBrush(Theme.Back)) g.FillRectangle(b, r.X + 4.3f * u, r.Y + 7 * u, 7.4f * u, 5.4f * u);
         }
 
-        protected override void Dispose(bool disposing) { if (disposing) { _title.Dispose(); _sub.Dispose(); } base.Dispose(disposing); }
+        protected override void Dispose(bool disposing) { if (disposing) { _title.Dispose(); _sub.Dispose(); _copyTimer.Dispose(); } base.Dispose(disposing); }
     }
 }

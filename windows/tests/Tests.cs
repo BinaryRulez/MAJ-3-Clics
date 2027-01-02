@@ -44,6 +44,12 @@ static class T
         Eq(false, wg.CanUninstall(new UpdateItem { Tag = "Microsoft.AppInstaller" }), "winget reste"); Eq(false, wg.CanUninstall(new UpdateItem { Tag = "a & b" }), "identifiant dangereux");
         Eq(true, WingetProvider.IsSharedId("Microsoft.VCRedist.2015+.x64"), "visual c++"); Eq(true, WingetProvider.IsSharedId("Microsoft.DotNet.DesktopRuntime.8"), ".net"); Eq(false, WingetProvider.IsSharedId("Google.Chrome"), "pas partage");
 
+        var clean1 = Report.Clean("12:00:00  Commande\r\n   - \r\n  ██▒▒ 1 MB / 9 MB\r\nc:\\users\\ben\\x.exe a échoué : 1603\r\n", @"C:\Users\Ben");
+        Eq("12:00:00  Commande" + Environment.NewLine + @"%USERPROFILE%\x.exe a échoué : 1603", clean1, "detail nettoye");
+        Eq(true, Report.Clean(new string('a', 30000) + "fin", "").EndsWith("fin"), "detail garde la fin");
+        var rep = Report.Build("Mise à jour", new UpdateItem { Title = "VLC", Tag = "VideoLAN.VLC", Current = "1", Available = "2" }, "Échec winget 0x1", "x");
+        Eq(true, rep.Contains("VideoLAN.VLC") && rep.Contains("Version proposée : 2") && rep.Contains("Échec winget 0x1"), "detail complet");
+
         Eq("621.47", NvidiaProvider.PublicVersion("32.0.16.2147"), "version nvidia");
         Eq("595.79", NvidiaProvider.PublicVersion("32.0.15.9579"), "version nvidia 2");
         Eq(true, NvidiaProvider.IsNewer("621.47", "595.79"), "plus recent"); Eq(false, NvidiaProvider.IsNewer("621.47", "621.47"), "egal");
