@@ -155,6 +155,8 @@ namespace Maj3Clics
         public string EmptyText = "";
         /// <summary>L'utilisateur veut changer l'interrupteur.</summary>
         public event Action<Entry> Toggled;
+        /// <summary>Clic droit sur une ligne, ou touche Menu.</summary>
+        public event Action<Entry, Point> MenuWanted;
 
         static int RowH => Theme.S(66);
         static int Gap => Theme.S(8);
@@ -169,6 +171,9 @@ namespace Maj3Clics
         }
 
         public void SetRows(List<Entry> rows) { _rows = rows; _scroll = 0; _hover = _focus = -1; Invalidate(); }
+
+        /// <summary>Retire une ligne sans bouger les autres plus que nécessaire.</summary>
+        public void Remove(Entry e) { _rows.Remove(e); _hover = _focus = -1; ScrollTo(_scroll); }
 
         public void Reveal(Entry e)
         {
@@ -199,12 +204,14 @@ namespace Maj3Clics
         protected override void OnMouseUp(MouseEventArgs e)
         {
             if (!_drag && e.Button == MouseButtons.Left) Toggle(At(e.Location));
+            if (!_drag && e.Button == MouseButtons.Right) AskMenu(At(e.Location), e.Location);
             _drag = false;
             base.OnMouseUp(e);
         }
 
         bool CanToggle(Entry e) => !Locked && e.Item.Installable && e.Item.State == State.Waiting;
         void Toggle(int i) { if (i >= 0 && CanToggle(_rows[i])) { _focus = i; Toggled?.Invoke(_rows[i]); Invalidate(); } }
+        void AskMenu(int i, Point at) { if (i >= 0 && !Locked) { _focus = i; Invalidate(); MenuWanted?.Invoke(_rows[i], at); } }
         protected override bool IsInputKey(Keys k) => k == Keys.Up || k == Keys.Down || base.IsInputKey(k);
         protected override void OnKeyDown(KeyEventArgs e)
         {
@@ -214,6 +221,12 @@ namespace Maj3Clics
                 Reveal(_rows[_focus]);
             }
             else if (e.KeyCode == Keys.Space) Toggle(_focus);
+            else if ((e.KeyCode == Keys.Apps || e.KeyCode == Keys.F10 && e.Shift) && _focus >= 0)
+            {
+                Reveal(_rows[_focus]);
+                AskMenu(_focus, new Point(Theme.S(62), _focus * (RowH + Gap) - _scroll + RowH / 2));
+                e.Handled = true;
+            }
             base.OnKeyDown(e);
         }
         protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
@@ -268,7 +281,7 @@ namespace Maj3Clics
             Theme.Write(g, it.Title, _title, Theme.Text, new Rectangle(x, r.Y + Theme.S(12), w, Theme.S(21)));
             string sub = it.Message.Length > 0 ? it.Message
                 : string.Join("  ·  ", new[] { it.Current.Length > 0 && it.Available.Length > 0 ? it.Current + " → " + it.Available : it.Available, it.Note }.Where(t => !string.IsNullOrEmpty(t)));
-            var ink = it.State == State.Failed ? Theme.Red : it.State == State.NeedsReboot || it.State == State.Skipped ? Theme.Amber
+            var ink = it.State == State.Failed || it.StillThere ? Theme.Red : it.State == State.NeedsReboot || it.State == State.Skipped ? Theme.Amber
                 : it.State == State.Done ? Theme.Green : it.State == State.Running ? Theme.Blue : Theme.Dim;
             Theme.Write(g, sub, _sub, ink, new Rectangle(x, r.Y + Theme.S(34), w, Theme.S(19)));
 

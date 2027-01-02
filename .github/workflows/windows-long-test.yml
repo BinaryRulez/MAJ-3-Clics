@@ -1,6 +1,6 @@
 name: Windows, long tests
 
-# The window with made-up updates, and Windows Update blocked then repaired for real.
+# The window with made-up updates, a real program uninstalled, and Windows Update blocked then repaired for real.
 # They run beside the quick tests, on every pull request. A release does not wait for them.
 
 on:
@@ -43,6 +43,26 @@ jobs:
           name: screens
           path: windows/screens/
           if-no-files-found: ignore
+
+  uninstall:
+    name: Uninstall
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Uninstall a real program
+        shell: pwsh
+        run: |
+          winget install --id Notepad++.Notepad++ --exact --silent --source winget --accept-source-agreements --accept-package-agreements --disable-interactivity
+          if (-not (Test-Path "$env:ProgramFiles\Notepad++\notepad++.exe")) { throw 'Notepad++ is not installed' }
+          dotnet run --project tests -- uninstall Notepad++.Notepad++
+          if ($LASTEXITCODE) { Get-Content "$env:ProgramData\MAJ-3-Clics\journal.txt" -Tail 60; throw 'Uninstall failed' }
+          if (Test-Path "$env:ProgramFiles\Notepad++\notepad++.exe") { throw 'Notepad++ is still there' }
 
   windows-update:
     name: Windows Update

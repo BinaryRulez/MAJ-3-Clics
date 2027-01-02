@@ -49,6 +49,18 @@ namespace Maj3Clics
             return found;
         }
 
+        public static Result Uninstall(Entry e, Action<string> progress)
+        {
+            Log.Write("=== Désinstallation : " + e.Item.Title + " " + e.Item.Current + " ===");
+            Native.KeepAwake(true);
+            Result r;
+            try { r = ((IUninstaller)e.Provider).Uninstall(e.Item, progress); }
+            catch (Exception ex) { Log.Write(e.Item.Title + " : " + ex); r = new Result(State.Failed, Reason(ex)); }
+            finally { Native.KeepAwake(false); }
+            Log.Write(e.Item.Title + " : " + r.State + ", " + r.Message);
+            return r;
+        }
+
         /// <param name="changed">Élément modifié, rang, avancement de l'élément en % (-1 si inconnu).</param>
         public static InstallSummary Install(List<Entry> entries, Func<bool> stop, Action<string> step, Action<Entry, int, int> changed)
         {

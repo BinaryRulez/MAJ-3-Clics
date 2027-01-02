@@ -28,6 +28,12 @@ Les applis et les pilotes sont à gauche, les mises à jour de Windows à droite
 Windows ne redemande plus « Oui » ensuite : l'appli est dans Program Files et se lance par une tâche planifiée avec les droits administrateur.
 Elle démarre avec Windows, cherche une fois par jour et prévient. Elle n'installe jamais seule.
 
+## Désinstaller un programme
+
+Clic droit sur une application de la liste, puis **Désinstaller…**. L'appli demande confirmation, lance le désinstalleur officiel et vérifie que le programme est bien parti. S'il ouvre sa propre fenêtre, suis-la.
+
+Seules les applications trouvées par winget sont concernées. Il n'y a pas de retour en arrière, et certains réglages ou dossiers du programme peuvent rester.
+
 ## Bloquer ou rétablir Windows Update
 
 Clique sur **Réglages** dans la colonne Windows, ou clic droit sur l'icône puis **Windows Update…** : une troisième colonne montre l'état de tout ce dont Windows Update a besoin. Chaque élément a son bouton **Bloquer** ou **Rétablir**.

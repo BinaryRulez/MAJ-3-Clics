@@ -5,8 +5,18 @@ static class T
 {
     static int bad, n;
     static void Eq(object want, object got, string what) { n++; if (!Equals(want, got)) { bad++; Console.WriteLine("ECHEC " + what + " : attendu " + want + ", obtenu " + got); } }
-    static int Main()
+    static int Main(string[] args)
     {
+        // « uninstall <id> » : vraie désinstallation, puis même contrôle sans droits administrateur.
+        if (args.Length == 2 && args[0] == "uninstall")
+        {
+            var app = new UpdateItem { Title = args[1], Tag = args[1] };
+            var res = new WingetProvider().Uninstall(app, Console.WriteLine);
+            Console.WriteLine(res.State + " : " + res.Message);
+            Eq(State.Done, res.State, "desinstallation");
+            Eq(unchecked((int)0x8A150014), AsUser.Run("winget.exe list --id " + args[1] + " --exact --source winget --accept-source-agreements --disable-interactivity", 3), "code rendu sans droits administrateur");
+            return bad;
+        }
         var fr = "   - \r   \\ \rNom                 ID                   Version   Disponible\r\n" +
                  "--------------------------------------------------------------\r\n" +
                  "Google Chrome       Google.Chrome        142.0.1   143.0.2\r\n" +
@@ -28,6 +38,11 @@ static class T
         }
         Eq(0, WingetTable.Parse("Aucune mise à niveau disponible.\r\n").Count, "vide");
         Eq(State.NeedsReboot, WingetProvider.Explain(unchecked((int)0x8A150109)).State, "reboot winget");
+
+        var wg = new WingetProvider();
+        Eq(true, wg.CanUninstall(new UpdateItem { Tag = "VideoLAN.VLC" }), "desinstallable"); Eq(false, wg.CanUninstall(new UpdateItem()), "sans identifiant");
+        Eq(false, wg.CanUninstall(new UpdateItem { Tag = "Microsoft.AppInstaller" }), "winget reste"); Eq(false, wg.CanUninstall(new UpdateItem { Tag = "a & b" }), "identifiant dangereux");
+        Eq(true, WingetProvider.IsSharedId("Microsoft.VCRedist.2015+.x64"), "visual c++"); Eq(true, WingetProvider.IsSharedId("Microsoft.DotNet.DesktopRuntime.8"), ".net"); Eq(false, WingetProvider.IsSharedId("Google.Chrome"), "pas partage");
 
         Eq("621.47", NvidiaProvider.PublicVersion("32.0.16.2147"), "version nvidia");
         Eq("595.79", NvidiaProvider.PublicVersion("32.0.15.9579"), "version nvidia 2");

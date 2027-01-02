@@ -36,6 +36,17 @@ function Shot([string]$Name) {
     $bmp.Save("$pwd\screens\$Name.png"); $bmp.Dispose()
 }
 
+function Uninstall([int]$Row, [string]$Name) {
+    $b = Box
+    [T.Mouse]::SetCursorPos([int]$b.X + 150, [int]$b.Y + 254 + 30 + 74 * $Row) | Out-Null; Start-Sleep -Milliseconds 200
+    [T.Mouse]::mouse_event(8, 0, 0, 0, [IntPtr]::Zero); [T.Mouse]::mouse_event(16, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 500
+    Show-Shot "menu-$Name"
+    [Windows.Forms.SendKeys]::SendWait('{DOWN}{ENTER}')
+    Wait '^(Yes|Oui)$' | Out-Null; Show-Shot "confirm-$Name"
+    Click '^(Yes|Oui)$'
+    Wait '^D.sinstallation' | Out-Null
+    Wait '^Tout mettre' | Out-Null
+}
 function Show-Shot([string]$Name) { Shot $Name; Write-Host "PICTURE $($Name -replace '\W') $([Convert]::ToBase64String([IO.File]::ReadAllBytes("$pwd\screens\$Name.png")))" }
 
 try {
@@ -56,6 +67,11 @@ try {
     Wait '^Recherche en cours' | Out-Null
     if (Find $again) { throw 'Second button visible during a search' }
     Wait '^Tout mettre' | Out-Null; Shot '2-found-again'
+    # Right click on an app: VLC stays and can still be updated, Chrome goes away
+    Uninstall 1 'VLC'; Show-Shot '2b-still-there'
+    Wait '^Tout mettre . jour \(5\)$' | Out-Null
+    Uninstall 0 'Chrome'; Show-Shot '2c-uninstalled'
+    Wait '^Tout mettre . jour \(4\)$' | Out-Null
     Click '^Tout mettre'
     Wait '^Red.marrer le PC$' | Out-Null; Wait $again | Out-Null; Shot '3-installed'
     Click $again

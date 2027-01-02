@@ -32,6 +32,8 @@ namespace Maj3Clics
         public object Tag;
         public State State = State.Waiting;
         public string Message = "";
+        /// <summary>Vrai quand la désinstallation a échoué : Message dit pourquoi, et la mise à jour reste possible.</summary>
+        public bool StillThere;
     }
 
     public sealed class Result
@@ -47,6 +49,16 @@ namespace Maj3Clics
         List<UpdateItem> Scan();
         /// <param name="progress">Texte court, pourcentage (-1 si inconnu).</param>
         Result Install(UpdateItem item, Action<string, int> progress);
+    }
+
+    /// <summary>Une source dont les éléments sont des programmes, qu'on peut donc retirer du PC.</summary>
+    public interface IUninstaller
+    {
+        bool CanUninstall(UpdateItem item);
+        /// <summary>Vrai pour un composant dont d'autres programmes ont besoin.</summary>
+        bool IsShared(UpdateItem item);
+        /// <returns>Done ou NeedsReboot seulement si le programme est bien parti.</returns>
+        Result Uninstall(UpdateItem item, Action<string> progress);
     }
 
     public static class Log
