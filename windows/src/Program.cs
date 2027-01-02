@@ -119,7 +119,7 @@ namespace Maj3Clics
             _updates = new UpdateMenu(_tray, "MAJ 3 Clics", Updater.Current, FindUpdate, () => true)
             {
                 Subject = () => " de MAJ 3 Clics",
-                Obstacle = () => _window.Busy || _window.ChangingSettings ? "Attends la fin du travail en cours, puis réessaie." : null,
+                Obstacle = () => _window.Busy || _window.Uninstalling || _window.ChangingSettings ? "Attends la fin du travail en cours, puis réessaie." : null,
                 Reason = Engine.Reason,
                 LogError = (what, ex) => Log.Write("Nouvelle version : " + ex),
             };
@@ -150,8 +150,11 @@ namespace Maj3Clics
             _window.InstallFinished += text => { ready = 0; _tray.Text = "MAJ 3 Clics"; if (!_window.Visible) Notify(text); };
             _window.UninstallFinished += (n, text) =>
             {
-                ready = n; _install.Enabled = n > 0;
-                _tray.Text = n == 0 ? "MAJ 3 Clics" : "MAJ 3 Clics : " + n + " à installer";
+                if (!_window.Busy)
+                {
+                    ready = n; _install.Enabled = n > 0;
+                    _tray.Text = n == 0 ? "MAJ 3 Clics" : "MAJ 3 Clics : " + n + " à installer";
+                }
                 if (!_window.Visible) Notify(text);
             };
             _window.StateChanged += () => { _search.Enabled = !_window.Busy; _install.Enabled = !_window.Busy && ready > 0; };
@@ -196,16 +199,16 @@ namespace Maj3Clics
             return version == null ? null : new AppUpdate(version, () =>
             {
                 var file = Updater.Download(version, Setup.Folder);
-                if (_window.Installing || _window.ChangingSettings) throw new InvalidOperationException("une installation est en cours.");
+                if (_window.Installing || _window.Uninstalling || _window.ChangingSettings) throw new InvalidOperationException("une installation est en cours.");
                 Updater.Launch(file);
             });
         }
 
         void Quit(bool silent)
         {
-            if (_window.Installing)
+            if (_window.Installing || _window.Uninstalling)
             {
-                if (!silent) { _window.BringUp(); MessageBox.Show(_window, _window.Uninstalling ? "Une désinstallation est en cours. Attends qu'elle se termine." : "Une installation est en cours. Clique sur « Arrêter » et attends la fin de l'élément.", "MAJ 3 Clics"); }
+                if (!silent) { _window.BringUp(); MessageBox.Show(_window, !_window.Installing ? "Une désinstallation est en cours. Attends qu'elle se termine." : "Une installation est en cours. Clique sur « Arrêter » et attends la fin de l'élément.", "MAJ 3 Clics"); }
                 return;
             }
             if (_window.ChangingSettings) { if (!silent) OpenWindowsUpdate(); return; }

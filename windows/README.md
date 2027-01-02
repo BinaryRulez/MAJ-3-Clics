@@ -30,7 +30,7 @@ Elle démarre avec Windows, cherche une fois par jour et prévient. Elle n'insta
 
 ## Désinstaller un programme
 
-Clic droit sur une application de la liste, puis **Désinstaller…**. L'appli demande confirmation, lance le désinstalleur officiel et vérifie que le programme est bien parti. S'il ouvre sa propre fenêtre, suis-la.
+Clic droit sur une application de la liste, puis **Désinstaller…**. L'appli demande confirmation, lance le désinstalleur officiel et vérifie que le programme est bien parti. S'il ouvre sa propre fenêtre, suis-la. Pendant ce temps, la ligne est grisée et le reste de l'appli continue de marcher.
 
 Seules les applications trouvées par winget sont concernées. Il n'y a pas de retour en arrière, et certains réglages ou dossiers du programme peuvent rester.
 

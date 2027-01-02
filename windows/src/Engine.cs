@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 
 namespace Maj3Clics
 {
@@ -49,14 +50,18 @@ namespace Maj3Clics
             return found;
         }
 
+        /// <summary>Un seul programme installé ou retiré à la fois : Windows Installer refuse les autres.</summary>
+        static readonly SemaphoreSlim Gate = new SemaphoreSlim(1);
+
         public static Result Uninstall(Entry e, Action<string> progress)
         {
+            while (!Gate.Wait(500)) progress("Désinstallation en attente");
             Log.Write("=== Désinstallation : " + e.Item.Title + " " + e.Item.Current + " ===");
             Native.KeepAwake(true);
             Result r;
             try { r = ((IUninstaller)e.Provider).Uninstall(e.Item, progress); }
             catch (Exception ex) { Log.Write(e.Item.Title + " : " + ex); r = new Result(State.Failed, Reason(ex)); }
-            finally { Native.KeepAwake(false); }
+            finally { Native.KeepAwake(false); Gate.Release(); }
             Log.Write(e.Item.Title + " : " + r.State + ", " + r.Message);
             return r;
         }
@@ -89,9 +94,16 @@ namespace Maj3Clics
                     };
                     step(e.Item.Title);
                     progress("Préparation", -1);
+                    while (!Gate.Wait(500))
+                    {
+                        if (stop()) { sum.Stopped = true; break; }
+                        progress("Attend la fin de la désinstallation", -1);
+                    }
+                    if (sum.Stopped) { e.Item.State = State.Waiting; e.Item.Message = ""; changed(e, rank, 0); break; }
                     Result r;
                     try { r = e.Provider.Install(e.Item, progress); }
                     catch (Exception ex) { Log.Write(e.Item.Title + " : " + ex); r = new Result(State.Failed, Reason(ex)); }
+                    finally { Gate.Release(); }
                     Log.Write(e.Item.Title + " : " + r.State + ", " + r.Message);
                     e.Item.State = r.State; e.Item.Message = r.Message;
                     if (r.State == State.Done || r.State == State.NeedsReboot) sum.Done++;

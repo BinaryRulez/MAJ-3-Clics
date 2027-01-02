@@ -272,17 +272,18 @@ namespace Maj3Clics
                 using (var p = Theme.Round(new RectangleF(r.X + 1, r.Y + 1, r.Width - 2, r.Height - 2), Theme.S(14))) using (var pen = new Pen(Theme.Dim, 1)) g.DrawPath(pen, p);
 
             Kind(it, out var tint, out var glyph);
+            if (it.Removing) tint = Theme.Dim;
             int d = Theme.S(36);
             var badge = new Rectangle(r.X + Theme.S(14), r.Y + (r.Height - d) / 2, d, d);
             Theme.Fill(g, badge, Theme.S(11), Color.FromArgb((tint.R + 2 * Theme.Card.R) / 3, (tint.G + 2 * Theme.Card.G) / 3, (tint.B + 2 * Theme.Card.B) / 3));
             Theme.Write(g, glyph, _title, tint, badge, TextFormatFlags.HorizontalCenter);
 
             int right = Theme.S(60), x = badge.Right + Theme.S(12), w = r.Right - right - x;
-            Theme.Write(g, it.Title, _title, Theme.Text, new Rectangle(x, r.Y + Theme.S(12), w, Theme.S(21)));
+            Theme.Write(g, it.Title, _title, it.Removing ? Theme.Dim : Theme.Text, new Rectangle(x, r.Y + Theme.S(12), w, Theme.S(21)));
             string sub = it.Message.Length > 0 ? it.Message
                 : string.Join("  ·  ", new[] { it.Current.Length > 0 && it.Available.Length > 0 ? it.Current + " → " + it.Available : it.Available, it.Note }.Where(t => !string.IsNullOrEmpty(t)));
             var ink = it.State == State.Failed || it.StillThere ? Theme.Red : it.State == State.NeedsReboot || it.State == State.Skipped ? Theme.Amber
-                : it.State == State.Done ? Theme.Green : it.State == State.Running ? Theme.Blue : Theme.Dim;
+                : it.State == State.Done ? Theme.Green : it.State == State.Running && !it.Removing ? Theme.Blue : Theme.Dim;
             Theme.Write(g, sub, _sub, ink, new Rectangle(x, r.Y + Theme.S(34), w, Theme.S(19)));
 
             var spot = new RectangleF(r.Right - Theme.S(48), r.Y + r.Height / 2f - Theme.S(11), Theme.S(22), Theme.S(22));
@@ -300,7 +301,7 @@ namespace Maj3Clics
                 Theme.Check(g, spot, Theme.Back, Theme.S(2.4f));
             }
             else if (it.State == State.Running)
-                using (var b = new SolidBrush(Theme.Blue)) for (int k = 0; k < 3; k++) g.FillEllipse(b, spot.X + k * Theme.S(8), spot.Y + Theme.S(9), Theme.S(5), Theme.S(5));
+                using (var b = new SolidBrush(ink)) for (int k = 0; k < 3; k++) g.FillEllipse(b, spot.X + k * Theme.S(8), spot.Y + Theme.S(9), Theme.S(5), Theme.S(5));
             else Theme.Write(g, "!", _title, ink, Rectangle.Round(spot), TextFormatFlags.HorizontalCenter);
         }
 

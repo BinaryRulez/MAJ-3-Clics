@@ -1,7 +1,9 @@
 # Changelog, version Windows
 
-## [3.8.1]
+## [3.9.0]
 
+- L'appli reste utilisable pendant une désinstallation. Seule la ligne du programme est grisée, et il sort des mises à jour choisies.
+- Tu peux demander plusieurs désinstallations : elles se font l'une après l'autre. Une mise à jour lancée pendant ce temps attend son tour.
 - Désinstaller Logi Options+ n'affiche plus une fausse erreur. Son désinstalleur travaille environ deux minutes sans fenêtre : l'appli attend maintenant qu'il ait fini avant de vérifier.
 
 ## [3.8.0]

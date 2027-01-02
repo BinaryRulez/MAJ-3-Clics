@@ -104,13 +104,13 @@ namespace Maj3Clics
             string args = "uninstall --id " + id + " --exact --silent" + Common;
             var before = new HashSet<int>(Windowed());
             progress("Désinstallation, suis sa fenêtre si elle s'ouvre");
-            using (var job = new Job())
+            using (var tree = new ProcessTree())
             {
-                var r = Runner.Run(Exe, args, 30, true, job);
+                var r = Runner.Run(Exe, args, 30, true, tree);
                 int code = r.ExitCode;
                 if (code != 0) Log.Write(r.Output);
                 // Installé pour un seul utilisateur : winget refuse en administrateur.
-                if (NeedsUser(code)) code = AsUser.Run("\"" + Exe + "\" " + args, 30, job);
+                if (NeedsUser(code)) code = AsUser.Run("\"" + Exe + "\" " + args, 30, tree);
 
                 // Certains désinstalleurs rendent la main tout de suite et travaillent encore plusieurs minutes sans fenêtre
                 // (Logi Options+ : deux minutes). On attend la fin de tout ce qui a été lancé ; seule la liste de winget fait foi.
@@ -121,7 +121,7 @@ namespace Maj3Clics
                     var gone = Gone(id);
                     if (gone == true) return (uint)code == 0x8A150109 || (uint)code == 0x8A15010B
                         ? new Result(State.NeedsReboot, "Désinstallé, redémarrage nécessaire") : new Result(State.Done, "Désinstallé");
-                    bool working = job.Running > 0 || Windowed().Any(p => !before.Contains(p));
+                    bool working = tree.Running > 0 || Windowed().Any(p => !before.Contains(p));
                     if (working) calm.Restart();
                     progress(working ? "Désinstallation, encore quelques minutes" : "Vérification");
                     if (clock.Elapsed.TotalMinutes > 15) return new Result(State.Failed, "Pas encore fini, relance une recherche plus tard");

@@ -13,7 +13,7 @@ namespace Maj3Clics
     /// À gauche les applis et les pilotes, à droite Windows, puis les réglages de Windows Update quand on les demande.</summary>
     sealed class MainWindow : Flyout
     {
-        enum Step { Search, Searching, Install, Installing, Uninstalling, Reboot, Finished }
+        enum Step { Search, Searching, Install, Installing, Reboot, Finished }
 
         const int W = 828, H = 720, MinH = 480, Settings = 460, Pad = 24, Gap = 20, Lists = 254;
         readonly Ring _ring = new Ring();
@@ -32,12 +32,13 @@ namespace Maj3Clics
         bool _reboot;
         volatile bool _stop;
 
-        public bool Busy => _step == Step.Searching || Installing;
+        public bool Busy => _step == Step.Searching || _step == Step.Installing;
         /// <summary>Vrai pendant un blocage ou un rétablissement de Windows Update : ne pas fermer l'appli.</summary>
         public bool ChangingSettings => _settings.Changing;
-        /// <summary>Vrai aussi pendant une désinstallation : ne pas fermer l'appli.</summary>
-        public bool Installing => _step == Step.Installing || Uninstalling;
-        public bool Uninstalling => _step == Step.Uninstalling;
+        public bool Installing => _step == Step.Installing;
+        /// <summary>Vrai tant qu'un programme est en train d'être retiré : l'appli reste utilisable, mais ne doit pas se fermer.</summary>
+        public bool Uninstalling => _removing > 0;
+        int _removing;
         /// <summary>Nombre de mises à jour prêtes après une recherche.</summary>
         public event Action<int> SearchFinished;
         public event Action<string> InstallFinished;
@@ -140,7 +141,7 @@ namespace Maj3Clics
         void Show(Step step, string head, string detail)
         {
             _step = step; _head = head; _detail = detail;
-            _main.Enabled = step != Step.Searching && step != Step.Uninstalling && (step != Step.Install || Ready().Count > 0);
+            _main.Enabled = step != Step.Searching && (step != Step.Install || Ready().Count > 0);
             _main.Quiet = step == Step.Installing;
             _apps.Locked = _windows.Locked = Busy;
             // Pas de relecture de _again.Visible : il répond toujours faux quand la fenêtre est cachée.
@@ -148,12 +149,12 @@ namespace Maj3Clics
             _again.Visible = again;
             int n = Ready().Count;
             _main.Text = step == Step.Searching ? "Recherche en cours…" : step == Step.Install ? (n < 2 ? "Mettre à jour" : Waiting(e => !e.Item.Firmware).All(e => e.Item.Selected) ? "Tout mettre à jour (" + n + ")" : "Mettre à jour (" + n + ")")
-                : step == Step.Installing ? "Arrêter" : step == Step.Uninstalling ? "Désinstallation…" : step == Step.Reboot ? "Redémarrer le PC" : step == Step.Finished ? "Vérifier à nouveau" : "Rechercher";
+                : step == Step.Installing ? "Arrêter" : step == Step.Reboot ? "Redémarrer le PC" : step == Step.Finished ? "Vérifier à nouveau" : "Rechercher";
             _main.AccessibleName = _main.Text;
             ShowAll(_allApps, "Applis et pilotes", Waiting(e => !IsWindows(e)));
             ShowAll(_allWindows, "Windows", Waiting(IsWindows));
             bool failed = _entries.Any(e => e.Item.State == State.Failed);
-            if (step == Step.Searching || step == Step.Uninstalling) _ring.Set(-1, Theme.Blue, true);
+            if (step == Step.Searching) _ring.Set(-1, Theme.Blue, true);
             else if (step == Step.Installing) _ring.Set(Math.Max(0, _ring.Value), Theme.Green, true);
             else if (step == Step.Search) _ring.Set(0, Theme.Green, false);
             else _ring.Set(1, step == Step.Install ? Theme.Blue : failed || step == Step.Reboot ? Theme.Amber : Theme.Green, false);
@@ -170,7 +171,9 @@ namespace Maj3Clics
         public void StartSearch()
         {
             if (Busy || Waiting()) return;
-            _entries = new List<Entry>();
+            // Un programme en train d'être retiré garde sa ligne pendant et après la recherche.
+            var kept = _entries.Where(e => e.Item.Removing).ToList();
+            _entries = kept.ToList();
             _apps.EmptyText = _windows.EmptyText = ""; SetRows();
             Show(Step.Searching, "Recherche…", "Compte environ une minute.");
             Worker(() =>
@@ -179,7 +182,8 @@ namespace Maj3Clics
                 Ui(() =>
                 {
                     // Prêt d'abord, puis les choix facultatifs, puis les problèmes.
-                    _entries = found.OrderBy(e => e.Item.State == State.Failed ? 2 : e.Item.Selected ? 0 : 1).ToList();
+                    Func<Entry, Entry, bool> same = (a, b) => a.Provider.Name == b.Provider.Name && Equals(a.Item.Tag ?? a.Item.Title, b.Item.Tag ?? b.Item.Title);
+                    _entries = found.Where(e => !kept.Any(k => same(k, e))).Concat(kept.Where(_entries.Contains)).OrderBy(e => e.Item.State == State.Failed ? 2 : e.Item.Selected ? 0 : 1).ToList();
                     _apps.EmptyText = "Applis et pilotes à jour.";
                     _windows.EmptyText = "Windows est à jour.";
                     SetRows();
@@ -286,7 +290,7 @@ namespace Maj3Clics
 
         void ShowMenu(Entry e, Point at)
         {
-            if (Busy || !(e.Provider is IUninstaller u) || !u.CanUninstall(e.Item)) return;
+            if (Busy || e.Item.State == State.Running || !(e.Provider is IUninstaller u) || !u.CanUninstall(e.Item)) return;
             _menu.Items.Clear();
             _menu.Items.Add("Désinstaller " + e.Item.Title.Replace("&", "&&") + "…", null, (s, a) => Uninstall(e, u.IsShared(e.Item)));
             _menu.Show(_apps, at);
@@ -301,31 +305,42 @@ namespace Maj3Clics
                 "Ferme-le d'abord s'il est ouvert. Il n'y a pas de retour en arrière : il faudrait le réinstaller. Certains de ses réglages ou dossiers peuvent rester sur le PC.";
             if (MessageBox.Show(this, text, "Désinstaller un programme", MessageBoxButtons.YesNo, shared ? MessageBoxIcon.Warning : MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
             // La recherche quotidienne a pu démarrer pendant la question.
-            if (Busy || Waiting() || !_entries.Contains(e)) return;
+            if (Busy || Waiting() || e.Item.State == State.Running || !_entries.Contains(e)) return;
 
-            var step = _step; string head = _head;
-            var old = e.Item.State;
-            e.Item.State = State.Running; e.Item.StillThere = false; e.Item.Message = "Désinstallation";
-            Show(Step.Uninstalling, "Désinstallation…", name);
+            // Le reste de l'appli continue : seule cette ligne est prise.
+            var it = e.Item;
+            var old = it.State;
+            it.State = State.Running; it.Removing = true; it.Selected = false; it.StillThere = false; it.Message = "Désinstallation";
+            _removing++;
+            if (_step == Step.Install) ShowReady(true); else Show(_step, _head, _detail);
             Worker(() =>
             {
-                var r = Engine.Uninstall(e, msg => Ui(() => { e.Item.Message = msg; _apps.Invalidate(); }));
+                var r = Engine.Uninstall(e, msg => Ui(() => { if (it.Removing) { it.Message = msg; _apps.Invalidate(); } }));
                 Ui(() =>
                 {
+                    _removing--;
+                    it.Removing = false;
                     bool gone = r.State != State.Failed;
                     if (gone) { _entries.Remove(e); _apps.Remove(e); }
-                    else { e.Item.State = old; e.Item.StillThere = true; e.Item.Message = r.Message; }
+                    else { it.State = old; it.StillThere = true; it.Message = r.Message; }
                     _reboot |= r.State == State.NeedsReboot;
-                    if (step == Step.Install) ShowReady(true); else Show(_reboot ? Step.Reboot : step, head, "");
-                    _detail = gone ? name + " est désinstallé." + (r.State == State.NeedsReboot ? " Redémarre pour finir." : "") : name + " : " + char.ToLower(r.Message[0]) + r.Message.Substring(1) + ".";
-                    Invalidate();
-                    UninstallFinished?.Invoke(Ready().Count, _detail);
+                    string text = gone ? name + " est désinstallé." + (r.State == State.NeedsReboot ? " Redémarre pour finir." : "") : name + " : " + char.ToLower(r.Message[0]) + r.Message.Substring(1) + ".";
+                    // Une recherche ou une installation en cours garde son propre texte.
+                    if (!Busy)
+                    {
+                        if (_step == Step.Install || !gone && old == State.Waiting) ShowReady(true);
+                        else Show(_reboot && _step == Step.Finished ? Step.Reboot : _step, _head, "");
+                        _detail = text;
+                    }
+                    Invalidate(); _apps.Invalidate();
+                    UninstallFinished?.Invoke(Ready().Count, text);
                 });
             });
         }
 
         void Reboot()
         {
+            if (Uninstalling) { _detail = "Attends la fin de la désinstallation avant de redémarrer."; Invalidate(); return; }
             if (MessageBox.Show(this, "Redémarrer maintenant ? Enregistre ton travail avant.", Text, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
 #if !DEMO
             Runner.Run(System.IO.Path.Combine(Environment.SystemDirectory, "shutdown.exe"), "/r /t 5", 1);
