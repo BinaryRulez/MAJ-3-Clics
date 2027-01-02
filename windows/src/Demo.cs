@@ -8,12 +8,19 @@ namespace Maj3Clics
     /// <summary>Données fictives pour essayer l'écran sans rien installer.</summary>
     static class Demo
     {
-        sealed class Fake : IProvider
+        sealed class Fake : IProvider, IUninstaller
         {
             public string Name { get; set; }
             public List<UpdateItem> Items = new List<UpdateItem>();
             public bool Broken;
             public List<UpdateItem> Scan() { Thread.Sleep(150); if (Broken) throw new InvalidOperationException("pas de connexion"); return Items; }
+            public bool CanUninstall(UpdateItem i) => i.Group == "Applications";
+            public bool IsShared(UpdateItem i) => false;
+            public Result Uninstall(UpdateItem i, Action<string> p)
+            {
+                p("Désinstallation, suis sa fenêtre si elle s'ouvre"); Thread.Sleep(1500);
+                return i.Title.StartsWith("VLC") ? new Result(State.Failed, WingetProvider.ExplainUninstall(0)) : new Result(State.Done, "Désinstallé");
+            }
             public Result Install(UpdateItem i, Action<string, int> p)
             {
                 for (int k = 0; k <= 100; k += 25) { p("Téléchargement 12 Mo", k); Thread.Sleep(60); }

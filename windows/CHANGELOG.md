@@ -1,5 +1,11 @@
 # Changelog, version Windows
 
+## [3.8.0]
+
+- Clic droit sur une application de la liste, puis « Désinstaller… » : retire un programme dont tu n'as plus besoin, au lieu de le mettre à jour.
+- L'appli lance le désinstalleur officiel, sans fenêtre quand il le permet, puis vérifie que le programme est bien parti. Sinon, la ligne reste et dit pourquoi.
+- Avertissement plus fort pour les composants partagés, comme Visual C++ ou .NET. Les pilotes, le BIOS et les mises à jour de Windows ne se désinstallent pas ici.
+
 ## [3.7.0]
 
 - Un bouton « Tout désactiver » en haut de chaque colonne. Il devient « Tout activer » quand plus rien n'est activé dans la colonne.

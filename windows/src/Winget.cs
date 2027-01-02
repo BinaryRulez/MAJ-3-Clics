@@ -1,15 +1,17 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
 
 namespace Maj3Clics
 {
     /// <summary>Applications classiques, via winget (outil officiel Microsoft).</summary>
-    public sealed class WingetProvider : IProvider
+    public sealed class WingetProvider : IProvider, IUninstaller
     {
         public string Name => "Applications";
         const string Common = " --source winget --accept-source-agreements --disable-interactivity";
@@ -75,11 +77,91 @@ namespace Maj3Clics
         public Result Install(UpdateItem item, Action<string, int> progress)
         {
             var id = (string)item.Tag;
-            if (!Regex.IsMatch(id, @"^[\w.+\-]+$")) return new Result(State.Failed, "Identifiant refusé");
+            if (!SafeId(id)) return new Result(State.Failed, "Identifiant refusé");
             progress("Installation", -1);
             var r = Runner.Run(Exe, "upgrade --id " + id + " --exact --silent --accept-package-agreements" + Common, 30);
             if (r.ExitCode != 0) Log.Write(r.Output);
             return Explain(r.ExitCode);
+        }
+
+        static bool SafeId(string id) => id != null && Regex.IsMatch(id, @"^[\w.+\-]+$");
+
+        // ---------- Désinstallation ----------
+
+        const uint NotFound = 0x8A150014;
+
+        /// <summary>winget lui-même reste : sans lui, plus aucune application ne se mettrait à jour ici.</summary>
+        public bool CanUninstall(UpdateItem item) => SafeId(item.Tag as string) && !Regex.IsMatch((string)item.Tag, @"^Microsoft\.(Desktop)?AppInstaller", RegexOptions.IgnoreCase);
+
+        public bool IsShared(UpdateItem item) => IsSharedId(item.Tag as string ?? "");
+        public static bool IsSharedId(string id) => Regex.IsMatch(id,
+            @"^Microsoft\.(VCRedist|VCLibs|DotNet|WindowsAppRuntime|EdgeWebView2|UI\.Xaml|DirectX|XNARedist)|^Oracle\.Java|\.JRE(\.|$)|^EclipseAdoptium\.", RegexOptions.IgnoreCase);
+
+        public Result Uninstall(UpdateItem item, Action<string> progress)
+        {
+            if (!CanUninstall(item)) return new Result(State.Failed, "Désinstallation refusée");
+            var id = (string)item.Tag;
+            string args = "uninstall --id " + id + " --exact --silent" + Common;
+            var before = new HashSet<int>(Windowed());
+            progress("Désinstallation, suis sa fenêtre si elle s'ouvre");
+            var r = Runner.Run(Exe, args, 30);
+            int code = r.ExitCode;
+            if (code != 0) Log.Write(r.Output);
+            // Installé pour un seul utilisateur : winget refuse en administrateur.
+            if (NeedsUser(code)) code = AsUser.Run("\"" + Exe + "\" " + args, 30);
+
+            // Certains désinstalleurs rendent la main avant d'avoir fini : seule la liste de winget fait foi.
+            progress("Vérification");
+            var clock = Stopwatch.StartNew();
+            var calm = Stopwatch.StartNew();
+            while (true)
+            {
+                var gone = Gone(id);
+                if (gone == true) return (uint)code == 0x8A150109 || (uint)code == 0x8A15010B
+                    ? new Result(State.NeedsReboot, "Désinstallé, redémarrage nécessaire") : new Result(State.Done, "Désinstallé");
+                if (Windowed().Any(p => !before.Contains(p))) calm.Restart(); // sa fenêtre est peut-être encore ouverte
+                if (gone == null && calm.Elapsed.TotalSeconds > 30) return new Result(State.Failed, "Désinstallation non vérifiée, relance une recherche");
+                if (calm.Elapsed.TotalSeconds > (code == 0 ? 30 : 5) || clock.Elapsed.TotalMinutes > 10) return new Result(State.Failed, ExplainUninstall(code));
+                Thread.Sleep(2000);
+            }
+        }
+
+        static bool NeedsUser(int code) => (uint)code == 0x8A15007D || (uint)code == 0x8A150056;
+
+        /// <summary>Vrai si le programme n'est plus installé, nul si winget n'a pas su répondre.</summary>
+        static bool? Gone(string id)
+        {
+            uint code = (uint)Runner.Run(Exe, "list --id " + id + " --exact" + Common, 5).ExitCode;
+            return code == NotFound ? true : code == 0 ? false : (bool?)null;
+        }
+
+        /// <summary>Les programmes qui ont une fenêtre ouverte.</summary>
+        static List<int> Windowed()
+        {
+            var list = new List<int>();
+            foreach (var p in Process.GetProcesses())
+                using (p)
+                    try { if (p.MainWindowHandle != IntPtr.Zero) list.Add(p.Id); }
+                    catch (InvalidOperationException) { } // terminé entre-temps
+                    catch (Win32Exception) { }
+            return list;
+        }
+
+        /// <summary>Pourquoi le programme est toujours là.</summary>
+        public static string ExplainUninstall(int exitCode)
+        {
+            switch ((uint)exitCode)
+            {
+                case 0: return "Toujours installé : désinstallation annulée ou inachevée";
+                case 0x8A150030: return "Toujours installé : annulé, ou refusé par son désinstalleur";
+                case 0x8A150016: return "Plusieurs versions installées, à retirer dans Paramètres";
+                case 0x8A15002F: return "Pas de désinstalleur, à retirer dans Paramètres";
+                case 0x8A150101: case 0x8A150103: case 0x8A150111: return "Ferme l'application, puis réessaie";
+                case 0x8A150102: return "Une autre installation est en cours";
+                case 0x8A15010C: return "Désinstallation annulée";
+                case 0x8A150056: case 0x8A15007D: return "Refuse le mode administrateur, à retirer dans Paramètres";
+                default: return "Toujours installé, échec winget 0x" + ((uint)exitCode).ToString("X8");
+            }
         }
 
         public static Result Explain(int exitCode)

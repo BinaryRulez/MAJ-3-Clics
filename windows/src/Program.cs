@@ -148,6 +148,12 @@ namespace Maj3Clics
                 if (n > 0 && !_window.Visible) Notify(n + (n > 1 ? " mises à jour prêtes." : " mise à jour prête.") + " Clique ici pour les installer.");
             };
             _window.InstallFinished += text => { ready = 0; _tray.Text = "MAJ 3 Clics"; if (!_window.Visible) Notify(text); };
+            _window.UninstallFinished += (n, text) =>
+            {
+                ready = n; _install.Enabled = n > 0;
+                _tray.Text = n == 0 ? "MAJ 3 Clics" : "MAJ 3 Clics : " + n + " à installer";
+                if (!_window.Visible) Notify(text);
+            };
             _window.StateChanged += () => { _search.Enabled = !_window.Busy; _install.Enabled = !_window.Busy && ready > 0; };
 
             _show = new EventWaitHandle(false, EventResetMode.AutoReset, Setup.ShowEvent);
@@ -199,7 +205,7 @@ namespace Maj3Clics
         {
             if (_window.Installing)
             {
-                if (!silent) { _window.BringUp(); MessageBox.Show(_window, "Une installation est en cours. Clique sur « Arrêter » et attends la fin de l'élément.", "MAJ 3 Clics"); }
+                if (!silent) { _window.BringUp(); MessageBox.Show(_window, _window.Uninstalling ? "Une désinstallation est en cours. Attends qu'elle se termine." : "Une installation est en cours. Clique sur « Arrêter » et attends la fin de l'élément.", "MAJ 3 Clics"); }
                 return;
             }
             if (_window.ChangingSettings) { if (!silent) OpenWindowsUpdate(); return; }
