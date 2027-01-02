@@ -39,6 +39,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CHANGELOG: mac/CHANGELOG.md
           TAG_PREFIX: mac-v
+          PATHS: mac install.sh .github/workflows/mac.yml
         run: |
           sed -n 's/.*<key>CFBundleShortVersionString<.key><string>\([^<]*\)<.*/\1/p' mac/Resources/Info.plist > "$RUNNER_TEMP/version"
           bash .github/plan.sh "$RUNNER_TEMP/version" release-mac

@@ -3,6 +3,7 @@
 # A pull request builds and tests every artifact, which is kept only once its tests have passed.
 # A merge publishes the version that has no release yet, with the artifacts of the pull request when it holds exactly the same files:
 # nothing is built twice. When there is nothing to publish, a merge does nothing.
+# PATHS (optional) lists what these artifacts are made of: a change elsewhere, merged meanwhile, does not force another build.
 # Outputs: version, publish (true or false), run (the one that holds the artifacts of the pull request), todo (the artifacts to build here).
 # The same file is in every BinaryRulez repository.
 set -euo pipefail
@@ -21,7 +22,7 @@ if [ "$GITHUB_REF" = refs/heads/main ] && [ "$GITHUB_EVENT_NAME" != pull_request
   else
     publish=true
     head="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq '.[0].head.sha // empty')"
-    if [ -n "$head" ] && [ "$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$head" --jq .tree.sha)" = "$(git rev-parse "$GITHUB_SHA^{tree}")" ]; then
+    if [ -n "$head" ] && git fetch -q --depth 1 origin "$head" && git diff --quiet "$head" "$GITHUB_SHA" -- ${PATHS:-.}; then
       workflow="${GITHUB_WORKFLOW_REF%@*}"
       run="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/${workflow##*/}/runs?head_sha=$head&event=pull_request" --jq '.workflow_runs[0].id // empty')"
     fi
