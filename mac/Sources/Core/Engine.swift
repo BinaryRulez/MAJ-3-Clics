@@ -234,6 +234,8 @@ final class Engine {
 
     // MARK: Installation
 
+    /// Tout ce qui a encore un interrupteur à l'écran.
+    func selectAll(_ on: Bool) { mutate { items.filter { $0.installable && $0.state == .waiting }.forEach { $0.selected = on } } }
     func select(_ id: String, _ on: Bool) { mutate { items.first { $0.id == id }?.selected = on } }
     func stop() { mutate { stopping = true }; Shell.current.stop() }
 

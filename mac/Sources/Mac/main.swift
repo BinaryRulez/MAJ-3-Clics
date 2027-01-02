@@ -278,6 +278,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUserNotifi
                 } }
             }
         case "stop": engine.stop()
+        case "selectAll": engine.selectAll(b["on"] as? Bool ?? false)
         case "select": engine.select(b["id"] as? String ?? "", b["on"] as? Bool ?? false)
         case "hide": window.close(); showPanel(); push()
         case "show": showWindow()
