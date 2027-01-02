@@ -153,6 +153,22 @@ struct Row<Lead: View, End: View>: View {
     }
 }
 
+/// Copie le détail d'un échec, pour l'étudier ou le donner à quelqu'un. Rien s'il n'y a pas de détail.
+struct CopyReport: View {
+    let text: String
+    @State private var copied = false
+    var body: some View {
+        if !text.isEmpty {
+            Button(copied ? "Copié" : "Copier le détail") {
+                NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string)
+                copied = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { copied = false }
+            }
+            .controlSize(.small).fixedSize().help("Copie la raison, la version, l'adresse du fichier et le journal de cette mise à jour")
+        }
+    }
+}
+
 struct Empty: View {
     let symbol: String, title: String, text: String
     var body: some View {
@@ -323,7 +339,7 @@ struct UpdatesView: View {
         let v = i.s("current").isEmpty ? i.s("available") : i.s("current") + " → " + i.s("available")
         let text = active && !i.s("message").isEmpty ? i.s("message") : [v, i.s("size"), i.s("note")].filter { !$0.isEmpty }.joined(separator: " · ")
         return Row(title: i.s("title"), text: text, tag: i.b("open") && !active ? "Ouverte" : "", color: st == "failed" ? .red : .secondary) { AppIcon(path: AppIcon.path(i)) } end: {
-            if active { StateIcon(state: st) }
+            if active { CopyReport(text: i.s("report")); StateIcon(state: st) }
             else if i.b("installable") {
                 Toggle(i.s("title"), isOn: Binding(get: { i.b("selected") }, set: { m.toggle("items", i.id, $0, "select") })).labelsHidden().toggleStyle(.switch).controlSize(.small).disabled(m.busy)
             }
@@ -472,6 +488,7 @@ struct ActivityView: View {
                             AppIcon(path: x.s("title").hasPrefix("macOS") ? "/System/Applications/System Settings.app" : x.s("title").contains("App Store") ? "/System/Applications/App Store.app" : "/Applications/\(x.s("title")).app")
                         } end: {
                             Text(at.formatted(.dateTime.day().month(.abbreviated).hour().minute().locale(Locale(identifier: "fr_FR")))).font(.callout).foregroundStyle(.secondary)
+                            CopyReport(text: x.s("report"))
                             StateIcon(state: x.b("ok") ? "done" : "failed")
                         }
                     }

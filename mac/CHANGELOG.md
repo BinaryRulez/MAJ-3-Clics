@@ -1,5 +1,9 @@
 # Changelog, version Mac
 
+## [1.5.4]
+
+- Une mise à jour en échec a un bouton « Copier le détail », dans la liste et dans l'historique de l'onglet Activité. Le texte copié contient la raison, les versions, l'adresse du fichier et le journal de cette mise à jour, sans le nom de ton compte.
+
 ## [1.5.3]
 
 - Google Chrome, et les autres applis livrées dans le même format d'image disque, ne s'arrêtent plus sur « Archive illisible ».

@@ -17,6 +17,7 @@ final class UpdateItem {
     var appPath: String?        // appli concernée, pour savoir si elle est ouverte
     var state = ItemState.waiting
     var message = ""
+    var report = ""             // détail d'un échec, à copier
     var payload: [String: String] = [:]
 
     init(source: String, group: String, title: String, current: String, available: String, key: String) {
@@ -28,7 +29,7 @@ final class UpdateItem {
     func json(open: Bool) -> [String: Any] {
         ["id": id, "group": group, "source": source, "title": title, "current": current, "available": available,
          "note": note, "size": size, "selected": selected, "installable": installable, "open": open,
-         "state": state.rawValue, "message": message, "path": appPath ?? ""]
+         "state": state.rawValue, "message": message, "report": report, "path": appPath ?? ""]
     }
 }
 
@@ -84,7 +85,15 @@ enum Log {
     static let file = folder.appendingPathComponent("journal.txt")
     private static let q = DispatchQueue(label: "journal")
     private static let stamp: DateFormatter = { let f = DateFormatter(); f.locale = Locale(identifier: "fr_FR"); f.dateFormat = "dd/MM/yyyy HH:mm:ss"; return f }()
+    private static let lock = NSLock()
+    private static var kept: [String]?
+    /// Garde aussi en mémoire ce qui s'écrit pendant une installation, pour pouvoir expliquer un échec.
+    static func record() { lock.lock(); kept = []; lock.unlock() }
+    static func recorded() -> [String] { lock.lock(); defer { kept = nil; lock.unlock() }; return kept ?? [] }
+    static var recording: Bool { lock.lock(); defer { lock.unlock() }; return kept != nil }
     static func write(_ s: String) {
+        let at = Date()
+        lock.lock(); if let n = kept?.count, n < 400 { kept?.append(stamp.string(from: at) + "  " + s) }; lock.unlock()
         q.async {
             let fm = FileManager.default
             try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -92,7 +101,7 @@ enum Log {
                 let old = folder.appendingPathComponent("journal-precedent.txt")
                 try? fm.removeItem(at: old); try? fm.moveItem(at: file, to: old)
             }
-            let line = Data((stamp.string(from: Date()) + "  " + s + "\n").utf8)
+            let line = Data((stamp.string(from: at) + "  " + s + "\n").utf8)
             if let h = try? FileHandle(forWritingTo: file) { h.seekToEndOfFile(); h.write(line); try? h.close() }
             else { try? line.write(to: file) }
         }
