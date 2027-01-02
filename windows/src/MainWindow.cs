@@ -9,17 +9,21 @@ using System.Windows.Forms;
 namespace Maj3Clics
 {
     /// <summary>La fenêtre : un seul grand bouton, qui devient Rechercher, Tout mettre à jour puis Redémarrer.
-    /// Un second bouton, plus discret, relance la recherche quand le grand sert à autre chose.</summary>
+    /// Un second bouton, plus discret, relance la recherche quand le grand sert à autre chose.
+    /// À gauche les applis et les pilotes, à droite Windows, puis les réglages de Windows Update quand on les demande.</summary>
     sealed class MainWindow : Flyout
     {
         enum Step { Search, Searching, Install, Installing, Reboot, Finished }
 
-        const int W = 480, H = 720, Pad = 24;
+        const int W = 828, H = 720, MinH = 480, Settings = 460, Pad = 24, Gap = 20, Lists = 254;
         readonly Ring _ring = new Ring();
         readonly PillButton _main = new PillButton(), _again = new PillButton { Quiet = true };
-        readonly CardList _list = new CardList();
+        readonly CardList _apps = new CardList { AccessibleName = "Applis et pilotes" }, _windows = new CardList { AccessibleName = "Windows" };
+        readonly PillButton _toggle = new PillButton { Quiet = true };
+        readonly UpdatePanel _settings = new UpdatePanel { Visible = false };
+        bool _open;
         readonly LinkLabel _journal = new LinkLabel();
-        readonly Font _headline = Theme.Font(24, FontStyle.Regular, true), _text = Theme.Font(13.5f);
+        readonly Font _headline = Theme.Font(24, FontStyle.Regular, true), _text = Theme.Font(13.5f), _column = Theme.Font(16, FontStyle.Regular, true);
         List<Entry> _entries = new List<Entry>();
         Step _step = Step.Search;
         string _head = "Prêt", _detail = "";
@@ -28,32 +32,87 @@ namespace Maj3Clics
         volatile bool _stop;
 
         public bool Busy => _step == Step.Searching || _step == Step.Installing;
+        /// <summary>Vrai pendant un blocage ou un rétablissement de Windows Update : ne pas fermer l'appli.</summary>
+        public bool ChangingSettings => _settings.Changing;
         public bool Installing => _step == Step.Installing;
         /// <summary>Nombre de mises à jour prêtes après une recherche.</summary>
         public event Action<int> SearchFinished;
         public event Action<string> InstallFinished;
         public event Action StateChanged;
 
-        public MainWindow(Icon icon) : base(icon, "MAJ 3 Clics", W, H)
+        public MainWindow(Icon icon) : base(icon, "MAJ 3 Clics", W, H, MinH)
         {
             _ring.Picture = Picture;
-            _ring.Bounds = new Rectangle((ClientSize.Width - Theme.S(136)) / 2, Theme.S(62), Theme.S(136), Theme.S(136));
-            _main.Bounds = new Rectangle(Theme.S(Pad), Theme.S(280), ClientSize.Width - 2 * Theme.S(Pad), Theme.S(54));
             _main.Font = Theme.Font(17, FontStyle.Regular, true);
-            _again.Bounds = new Rectangle((ClientSize.Width - Theme.S(220)) / 2, Theme.S(344), Theme.S(220), Theme.S(36));
+            _toggle.Font = Theme.Font(12.5f, FontStyle.Regular, true);
             _again.Font = Theme.Font(13.5f, FontStyle.Regular, true);
             _again.Text = _again.AccessibleName = "Rechercher à nouveau";
             _journal.Text = "Journal"; _journal.Font = Theme.Font(12.5f); _journal.AutoSize = true;
             _journal.LinkColor = Theme.Dim; _journal.ActiveLinkColor = Theme.Text; _journal.LinkBehavior = LinkBehavior.HoverUnderline;
-            _journal.Location = new Point(Theme.S(Pad), ClientSize.Height - Theme.S(34));
             _journal.LinkClicked += (s, e) => Open(Log.FilePath);
-            Controls.AddRange(new Control[] { _ring, _main, _again, _list, _journal });
+            Controls.AddRange(new Control[] { _ring, _main, _again, _apps, _toggle, _windows, _journal, _settings });
             FirstFocus = _main;
 
             _main.Click += (s, e) => OnMain();
             _again.Click += (s, e) => { _main.Focus(); StartSearch(); };
-            _list.Toggled += OnToggled;
+            _apps.Toggled += OnToggled; _windows.Toggled += OnToggled;
+            _toggle.Click += (s, e) => ShowSettings(!_open);
+            _settings.Elsewhere = () => Busy;
+            _apps.EmptyText = "Les applis et les pilotes à mettre à jour s'afficheront ici.";
+            _windows.EmptyText = "Les mises à jour de Windows s'afficheront ici.";
+            ShowSettings(false);
             Show(Step.Search, "Prêt", "Un clic pour tout vérifier : Windows, pilotes et applis.");
+        }
+
+        // ---------- Colonnes ----------
+
+        /// <summary>Ouvre ou ferme la troisième colonne. La fenêtre s'élargit vers la gauche si la place manque à droite.</summary>
+        public void ShowSettings(bool open)
+        {
+            _toggle.Text = open ? "Fermer les réglages" : "Réglages Windows Update";
+            _toggle.AccessibleName = _toggle.Text;
+            if (open != _open)
+            {
+                _open = open;
+                var a = Screen.FromControl(this).WorkingArea;
+                int right = Right, w = Math.Min(Theme.S(open ? W + Gap + Settings : W), a.Width - Theme.S(24));
+                _settings.Visible = open;
+                SetBounds(Math.Max(a.Left + Theme.S(12), right - w), Top, w, Height);
+                PerformLayout();
+            }
+            if (open) _settings.Check();
+        }
+
+        /// <summary>Largeur d'une des deux colonnes de mises à jour.</summary>
+        int Column => (ClientSize.Width - 2 * Theme.S(Pad) - Theme.S(Gap) - (_open ? SettingsWidth + Theme.S(Gap) - Theme.S(Pad) : 0)) / 2;
+        int SettingsWidth => Math.Min(Theme.S(Settings + Pad), ClientSize.Width * 2 / 5);
+        /// <summary>Largeur des deux colonnes de mises à jour ensemble.</summary>
+        int Both => 2 * Column + Theme.S(Gap);
+        int HeadX => Theme.S(Pad + 136 + 24);
+
+        protected override void OnLayout(LayoutEventArgs e)
+        {
+            base.OnLayout(e);
+            int x = Theme.S(Pad), col = Column, second = x + col + Theme.S(Gap), top = Theme.S(Lists), h = Math.Max(0, ClientSize.Height - Theme.S(48) - top);
+            _ring.Bounds = new Rectangle(x, Theme.S(58), Theme.S(136), Theme.S(136));
+            int room = x + Both - HeadX, main = Math.Min(Theme.S(320), (room - Theme.S(12)) * 3 / 5);
+            _main.Bounds = new Rectangle(HeadX, Theme.S(136), main, Theme.S(50));
+            _again.Bounds = new Rectangle(HeadX + main + Theme.S(12), Theme.S(143), Math.Min(Theme.S(200), room - main - Theme.S(12)), Theme.S(36));
+            _apps.Bounds = new Rectangle(x, top, col, h);
+            _windows.Bounds = new Rectangle(second, top, col, h);
+            int button = Math.Min(Theme.S(196), col - Theme.S(80));
+            _toggle.Bounds = new Rectangle(second + col - button, top - Theme.S(42), button, Theme.S(32));
+            _journal.Location = new Point(x, ClientSize.Height - Theme.S(34));
+            int panel = x + Both + Theme.S(Gap), edge = Theme.S(8);
+            _settings.Bounds = new Rectangle(panel, Theme.S(52), Math.Max(0, ClientSize.Width - panel - 1), Math.Max(0, ClientSize.Height - Theme.S(52) - edge));
+        }
+
+        static bool IsWindows(Entry e) => e.Item.Group.StartsWith("Windows", StringComparison.Ordinal);
+
+        void SetRows()
+        {
+            _windows.SetRows(_entries.Where(IsWindows).ToList());
+            _apps.SetRows(_entries.Where(e => !IsWindows(e)).ToList());
         }
 
         void OnMain()
@@ -73,12 +132,10 @@ namespace Maj3Clics
             _step = step; _head = head; _detail = detail;
             _main.Enabled = step != Step.Searching;
             _main.Quiet = step == Step.Installing;
-            _list.Locked = Busy;
+            _apps.Locked = _windows.Locked = Busy;
             // Pas de relecture de _again.Visible : il répond toujours faux quand la fenêtre est cachée.
             bool again = step == Step.Install || step == Step.Reboot;
             _again.Visible = again;
-            int top = Theme.S(again ? 394 : 354);
-            _list.Bounds = new Rectangle(Theme.S(Pad), top, ClientSize.Width - 2 * Theme.S(Pad), ClientSize.Height - Theme.S(48) - top);
             int n = Ready().Count;
             _main.Text = step == Step.Searching ? "Recherche en cours…" : step == Step.Install ? (n > 1 ? "Tout mettre à jour (" + n + ")" : "Mettre à jour")
                 : step == Step.Installing ? "Arrêter" : step == Step.Reboot ? "Redémarrer le PC" : step == Step.Finished ? "Vérifier à nouveau" : "Rechercher";
@@ -88,7 +145,7 @@ namespace Maj3Clics
             else if (step == Step.Installing) _ring.Set(Math.Max(0, _ring.Value), Theme.Green, true);
             else if (step == Step.Search) _ring.Set(0, Theme.Green, false);
             else _ring.Set(1, step == Step.Install ? Theme.Blue : failed || step == Step.Reboot ? Theme.Amber : Theme.Green, false);
-            _list.Invalidate(); _main.Invalidate(); Invalidate();
+            _apps.Invalidate(); _windows.Invalidate(); _main.Invalidate(); Invalidate();
             StateChanged?.Invoke();
         }
 
@@ -96,14 +153,11 @@ namespace Maj3Clics
 
         // ---------- Recherche ----------
 
-        /// <summary>Vrai pendant que l'écran Windows Update travaille.</summary>
-        public Func<bool> Elsewhere = () => false;
-
         public void StartSearch()
         {
             if (Busy || Waiting()) return;
             _entries = new List<Entry>();
-            _list.EmptyText = ""; _list.SetRows(_entries);
+            _apps.EmptyText = _windows.EmptyText = ""; SetRows();
             Show(Step.Searching, "Recherche…", "Compte environ une minute.");
             Worker(() =>
             {
@@ -112,8 +166,9 @@ namespace Maj3Clics
                 {
                     // Prêt d'abord, puis les choix facultatifs, puis les problèmes.
                     _entries = found.OrderBy(e => e.Item.State == State.Failed ? 2 : e.Item.Selected ? 0 : 1).ToList();
-                    _list.EmptyText = "Rien à installer. Reviens quand tu veux, je vérifie aussi une fois par jour.";
-                    _list.SetRows(_entries);
+                    _apps.EmptyText = "Applis et pilotes à jour.";
+                    _windows.EmptyText = "Windows est à jour.";
+                    SetRows();
                     ShowReady();
                     SearchFinished?.Invoke(Ready().Count);
                 });
@@ -122,7 +177,7 @@ namespace Maj3Clics
 
         bool Waiting()
         {
-            if (!Elsewhere()) return false;
+            if (!_settings.Changing) return false;
             _detail = "Attends la fin du changement de Windows Update."; Invalidate();
             return true;
         }
@@ -176,7 +231,7 @@ namespace Maj3Clics
                 {
                     _head = "Installation " + (rank + 1) + " sur " + ready.Count;
                     _ring.Value = (rank + Math.Max(0, pct) / 100f) / ready.Count;
-                    _list.Reveal(e); Invalidate();
+                    _apps.Reveal(e); _windows.Reveal(e); Invalidate();
                 }));
                 Ui(() =>
                 {
@@ -204,11 +259,14 @@ namespace Maj3Clics
         {
             base.OnPaint(e);
             var g = e.Graphics;
-            int w = ClientSize.Width - 2 * Theme.S(Pad);
-            Theme.Write(g, _head, _headline, Theme.Text, new Rectangle(Theme.S(Pad), Theme.S(206), w, Theme.S(34)), TextFormatFlags.HorizontalCenter);
-            Theme.Write(g, _detail, _text, Theme.Dim, new Rectangle(Theme.S(Pad), Theme.S(242), w, Theme.S(24)), TextFormatFlags.HorizontalCenter);
+            int x = Theme.S(Pad), col = Column, w = x + Both - HeadX;
+            Theme.Write(g, _head, _headline, Theme.Text, new Rectangle(HeadX, Theme.S(62), w, Theme.S(34)));
+            Theme.Write(g, _detail, _text, Theme.Dim, new Rectangle(HeadX, Theme.S(98), w, Theme.S(24)));
+            int y = Theme.S(Lists - 42), h = Theme.S(32);
+            Theme.Write(g, "Applis et pilotes", _column, Theme.Text, new Rectangle(x, y, col, h));
+            Theme.Write(g, "Windows", _column, Theme.Text, new Rectangle(x + col + Theme.S(Gap), y, _toggle.Left - x - col - Theme.S(Gap), h));
             Theme.Write(g, "Version " + typeof(MainWindow).Assembly.GetName().Version.ToString(3), _text, Theme.Dim,
-                new Rectangle(ClientSize.Width / 2, ClientSize.Height - Theme.S(38), ClientSize.Width / 2 - Theme.S(Pad), Theme.S(24)), TextFormatFlags.Right);
+                new Rectangle(x + Both - Theme.S(160), ClientSize.Height - Theme.S(38), Theme.S(160), Theme.S(24)), TextFormatFlags.Right);
         }
 
         public static void Open(string target)
@@ -235,7 +293,7 @@ namespace Maj3Clics
         protected override void Dispose(bool disposing)
         {
             base.Dispose(disposing);
-            if (disposing) { _headline.Dispose(); _text.Dispose(); }
+            if (disposing) { _headline.Dispose(); _text.Dispose(); _column.Dispose(); }
         }
     }
 }

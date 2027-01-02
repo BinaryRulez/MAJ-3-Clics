@@ -8,13 +8,14 @@ using System.Windows.Forms;
 
 namespace Maj3Clics
 {
-    /// <summary>L'écran Windows Update : l'état de chaque élément, le blocage et le rétablissement, en entier ou un par un.</summary>
-    sealed class UpdateWindow : Flyout
+    /// <summary>Les réglages de Windows Update, troisième colonne de la fenêtre : l'état de chaque élément, le blocage et le rétablissement, en entier ou un par un.</summary>
+    sealed class UpdatePanel : Panel
     {
-        const int W = 560, H = 740, Pad = 24;
+        const int Pad = 20, Buttons = 88;
+        const string Title = "Windows Update";
         readonly PillButton _restore = new PillButton { Text = "Tout rétablir", AccessibleName = "Tout rétablir" }, _block = new PillButton { Text = "Tout bloquer", AccessibleName = "Tout bloquer", Quiet = true };
         readonly Panel _list = new Panel { AutoScroll = true, BackColor = Theme.Back, AccessibleName = "État de Windows Update" };
-        readonly LinkLabel _again = new LinkLabel(), _journal = new LinkLabel();
+        readonly LinkLabel _again = new LinkLabel();
         readonly Font _headline = Theme.Font(24, FontStyle.Regular, true), _text = Theme.Font(13.5f), _title = Theme.Font(14.5f, FontStyle.Regular, true), _small = Theme.Font(12.5f);
         string _head = "", _detail = "";
         Color _ink = Theme.Text;
@@ -22,40 +23,48 @@ namespace Maj3Clics
 
         /// <summary>Vrai pendant un changement : ne pas fermer l'appli.</summary>
         public bool Changing { get; private set; }
-        /// <summary>Vrai pendant une recherche ou une installation dans l'autre écran.</summary>
+        /// <summary>Vrai pendant une recherche ou une installation des mises à jour.</summary>
         public Func<bool> Elsewhere = () => false;
 
-        public UpdateWindow(Icon icon) : base(icon, "Windows Update", W, H)
+        public UpdatePanel()
         {
+            BackColor = Theme.Back; DoubleBuffered = true; ResizeRedraw = true;
+            AccessibleName = "Réglages de Windows Update";
             _restore.Font = _block.Font = Theme.Font(16, FontStyle.Regular, true);
-            int top = Theme.S(206), foot = ClientSize.Height - Theme.S(34);
-            _list.Bounds = new Rectangle(Theme.S(Pad), top, ClientSize.Width - Theme.S(Pad + 6), ClientSize.Height - Theme.S(48) - top);
             _list.HandleCreated += (s, e) => Native.DarkScrollBar(_list.Handle);
-            Link(_again, "Vérifier à nouveau", Theme.S(Pad), foot, Check);
-            Link(_journal, "Journal", Theme.S(Pad + 150), foot, () => MainWindow.Open(Log.FilePath));
-            Controls.AddRange(new Control[] { _restore, _block, _list, _again, _journal });
-            FirstFocus = _list;
+            _again.Text = "Vérifier à nouveau"; _again.Font = _small; _again.AutoSize = true;
+            _again.LinkColor = Theme.Dim; _again.ActiveLinkColor = Theme.Text; _again.DisabledLinkColor = Theme.Line; _again.LinkBehavior = LinkBehavior.HoverUnderline;
+            _again.LinkClicked += (s, e) => Check();
+            Controls.AddRange(new Control[] { _restore, _block, _list, _again });
             _restore.Click += (s, e) => Change(true, null);
             _block.Click += (s, e) => Change(false, null);
             Arrange(false, false);
         }
 
-        void Link(LinkLabel link, string text, int x, int y, Action click)
-        {
-            link.Text = text; link.Font = _small; link.AutoSize = true; link.Location = new Point(x, y);
-            link.LinkColor = Theme.Dim; link.ActiveLinkColor = Theme.Text; link.DisabledLinkColor = Theme.Line; link.LinkBehavior = LinkBehavior.HoverUnderline;
-            link.LinkClicked += (s, e) => click();
-        }
-
         void Say(string head, string detail, Color ink) { _head = head; _detail = detail; _ink = ink; Invalidate(); }
+
+        bool _canRestore, _canBlock;
 
         void Arrange(bool restore, bool block)
         {
-            int x = Theme.S(Pad), y = Theme.S(140), h = Theme.S(48), w = ClientSize.Width - 2 * x, gap = Theme.S(12), half = (w - gap) / 2;
-            bool both = restore && block;
+            _canRestore = restore; _canBlock = block;
+            _restore.Visible = restore; _block.Visible = block;
+            PerformLayout();
+        }
+
+        int Inner => Math.Max(Theme.S(200), ClientSize.Width - 2 * Theme.S(Pad));
+
+        protected override void OnLayout(LayoutEventArgs e)
+        {
+            base.OnLayout(e);
+            int x = Theme.S(Pad), y = Theme.S(Buttons), h = Theme.S(48), w = Inner, gap = Theme.S(12), half = (w - gap) / 2, top = Theme.S(154);
+            bool both = _canRestore && _canBlock;
             _restore.Bounds = new Rectangle(x, y, both ? half : w, h);
             _block.Bounds = new Rectangle(both ? x + half + gap : x, y, both ? half : w, h);
-            _restore.Visible = restore; _block.Visible = block;
+            // La barre de défilement tient dans la marge de droite.
+            _list.Bounds = new Rectangle(x, top, w + Theme.S(Pad), Math.Max(0, ClientSize.Height - Theme.S(40) - top));
+            foreach (Control c in _list.Controls) c.Width = w;
+            _again.Location = new Point(x, ClientSize.Height - Theme.S(26));
         }
 
         void Lock(bool on)
@@ -91,10 +100,10 @@ namespace Maj3Clics
         async void Change(bool enable, string[] ids)
         {
             if (Changing || _checking) return;
-            if (Elsewhere()) { _detail = "Attends la fin du travail en cours dans l'autre écran."; Invalidate(); return; }
-            if (!enable && MessageBox.Show(this,
+            if (Elsewhere()) { _detail = "Attends la fin du travail en cours."; Invalidate(); return; }
+            if (!enable && MessageBox.Show(FindForm(),
                 "Windows ne recevra plus aucune mise à jour, même de sécurité.\n\nLe Microsoft Store et MAJ 3 Clics ne pourront plus installer ce qui passe par Windows Update.\n\nTu pourras tout rétablir ici. Continuer ?",
-                Text, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+                Title, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
             Changing = true; Lock(true);
             Say(enable ? "Rétablissement…" : "Blocage…", "Compte jusqu'à deux minutes.", Theme.Text);
             try
@@ -119,7 +128,7 @@ namespace Maj3Clics
             _list.SuspendLayout();
             foreach (var c in _list.Controls.Cast<Control>().ToList()) c.Dispose();
             _list.AutoScrollPosition = Point.Empty;
-            int y = 0, w = ClientSize.Width - 2 * Theme.S(Pad);
+            int y = 0, w = Inner;
             foreach (var section in parts.GroupBy(p => p.Section))
             {
                 _list.Controls.Add(new Label { Text = section.Key, Font = _small, ForeColor = Theme.Dim, Bounds = new Rectangle(0, y + Theme.S(4), w, Theme.S(22)) });
@@ -137,9 +146,9 @@ namespace Maj3Clics
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
-            int w = ClientSize.Width - 2 * Theme.S(Pad);
-            Theme.Write(e.Graphics, _head, _headline, _ink, new Rectangle(Theme.S(Pad), Theme.S(60), w, Theme.S(34)), TextFormatFlags.HorizontalCenter);
-            Theme.Write(e.Graphics, _detail, _text, Theme.Dim, new Rectangle(Theme.S(Pad), Theme.S(98), w, Theme.S(24)), TextFormatFlags.HorizontalCenter);
+            using (var pen = new Pen(Theme.Line)) e.Graphics.DrawLine(pen, 0, 0, 0, ClientSize.Height);
+            Theme.Write(e.Graphics, _head, _headline, _ink, new Rectangle(Theme.S(Pad), Theme.S(8), Inner, Theme.S(34)), TextFormatFlags.HorizontalCenter);
+            Theme.Write(e.Graphics, _detail, _text, Theme.Dim, new Rectangle(Theme.S(Pad), Theme.S(46), Inner, Theme.S(24)), TextFormatFlags.HorizontalCenter);
         }
 
         protected override void Dispose(bool disposing)
@@ -151,11 +160,11 @@ namespace Maj3Clics
         /// <summary>Un élément : pastille d'état, nom, détail, et le bouton qui agit sur lui seul.</summary>
         sealed class Row : Panel
         {
-            readonly UpdateWindow _owner;
+            readonly UpdatePanel _owner;
             readonly UpdatePart _part;
             readonly PillButton _action;
 
-            public Row(UpdateWindow owner, UpdatePart part)
+            public Row(UpdatePanel owner, UpdatePart part)
             {
                 _owner = owner; _part = part;
                 BackColor = Theme.Back; DoubleBuffered = true;

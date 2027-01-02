@@ -5,7 +5,13 @@ Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.For
 New-Item -ItemType Directory -Force screens | Out-Null
 $a = [char]0xE0   # a grave
 $again = "Rechercher $a nouveau"
+try { Set-DisplayResolution -Width 1600 -Height 900 -Force } catch { Write-Host 'Screen size unchanged' }
+Add-Type -Namespace T -Name Mouse -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, System.IntPtr e);'
 $app = Start-Process $Exe -PassThru
+function Box {
+    $byPid = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::ProcessIdProperty), $app.Id
+    foreach ($w in [Windows.Automation.AutomationElement]::RootElement.FindAll('Children', $byPid)) { if ($w.Current.Name -eq 'MAJ 3 Clics') { return $w.Current.BoundingRectangle } }
+}
 
 function Find([string]$Pattern) {
     $byPid = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::ProcessIdProperty), $app.Id
@@ -30,6 +36,8 @@ function Shot([string]$Name) {
     $bmp.Save("$pwd\screens\$Name.png"); $bmp.Dispose()
 }
 
+function Show-Shot([string]$Name) { Shot $Name; Write-Host "PICTURE $($Name -replace '\W') $([Convert]::ToBase64String([IO.File]::ReadAllBytes("$pwd\screens\$Name.png")))" }
+
 try {
     Wait '^Rechercher$' | Out-Null
     if (Find $again) { throw 'Second button visible before the first search' }
@@ -43,16 +51,33 @@ try {
     Wait '^Red.marrer le PC$' | Out-Null; Wait $again | Out-Null; Shot '3-installed'
     Click $again
     Wait '^Tout mettre' | Out-Null
+    # The third column opens and closes
+    $narrow = (Box).Width
+    Click '^R.glages Windows Update$'
+    Wait '^Bloquer, Orchestrateur' | Out-Null; Start-Sleep 1; Show-Shot '3b-three-columns'
+    if ((Box).Width -le $narrow) { throw 'The window did not widen' }
+    Click '^Fermer les r.glages$'
+    Wait '^R.glages Windows Update$' | Out-Null
+    if ((Box).Width -ne $narrow) { throw 'The window did not get its width back' }
+    # The top edge, pulled down, makes the window shorter
+    $before = Box; $x = [int]($before.X + 200); $y = [int]$before.Y + 2
+    [T.Mouse]::SetCursorPos($x, $y) | Out-Null; Start-Sleep -Milliseconds 300
+    [T.Mouse]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 300
+    foreach ($d in 30, 60, 100) { [T.Mouse]::SetCursorPos($x, $y + $d) | Out-Null; Start-Sleep -Milliseconds 200 }
+    [T.Mouse]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero); Start-Sleep 1
+    $after = Box
+    Write-Host "Height $($before.Height) -> $($after.Height)"
+    if ([math]::Abs($before.Height - $after.Height - 100) -gt 5 -or $after.Width -ne $before.Width) { throw 'Resizing failed' }
     'Window OK'
 }
 finally { Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue }
 
 # The Windows Update screen: restore one item, then everything.
-function Show-Shot([string]$Name) { Shot $Name; Write-Host "PICTURE $($Name -replace '\W') $([Convert]::ToBase64String([IO.File]::ReadAllBytes("$pwd\screens\$Name.png")))" }
 function Wait-Gone([string]$Pattern) { for ($i = 0; $i -lt 100; $i++) { if (-not (Find $Pattern)) { return }; Start-Sleep -Milliseconds 200 }; Shot 'failure'; throw "Still there: $Pattern" }
 $app = Start-Process $Exe '--windows-update' -PassThru
 try {
     Wait '^R.tablir, Windows Update$' | Out-Null; Start-Sleep 1; Show-Shot '4-blocked'
+    if ([math]::Abs((Box).Height - $after.Height) -gt 1) { throw 'The height was not remembered' }
     Click '^R.tablir, Windows Update$'
     Wait '^Bloquer, Windows Update$' | Out-Null
     if (-not (Find '^R.tablir, Strat')) { throw 'Restoring one item restored another' }
