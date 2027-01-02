@@ -1,5 +1,11 @@
 # Changelog, version Windows
 
+## [3.7.0]
+
+- Un bouton « Tout désactiver » en haut de chaque colonne. Il devient « Tout activer » quand plus rien n'est activé dans la colonne.
+- « Tout activer » demande confirmation avant d'ajouter une mise à jour du BIOS.
+- Quand rien n'est activé, l'appli le dit, au lieu d'annoncer que tout est à jour.
+
 ## [3.6.0]
 
 - Deux colonnes : les applis et les pilotes à gauche, les mises à jour de Windows à droite.
