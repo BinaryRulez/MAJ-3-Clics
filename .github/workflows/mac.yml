@@ -73,6 +73,10 @@ jobs:
           lipo "build/MAJ 3 Clics.app/Contents/MacOS/MAJ 3 Clics" -verify_arch arm64 x86_64
           ditto -c -k --keepParent "build/MAJ 3 Clics.app" dist/MAJ-3-Clics-Mac.zip
           (cd dist && shasum -a 256 MAJ-3-Clics-Mac.zip | tee SHA256SUMS.txt)
+      # Chrome failed twice on a real Mac while every other test was green. A download that fails is reported, not blocking.
+      - name: Replace an old Chrome with the real one, and open it
+        timeout-minutes: 5
+        run: Tests/chrome.sh "$RUNNER_TEMP/tests" "$RUNNER_TEMP/chrome.dmg"
       # The same app under an old number: building it again would take two minutes.
       - name: Old version, to test the update
         run: |

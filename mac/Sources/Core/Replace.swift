@@ -39,7 +39,16 @@ enum Replace {
         var mount: String?
         defer { if let m = mount { _ = try? Shell.run("/usr/bin/hdiutil", ["detach", m, "-force"], timeout: 60) } }
         let root = try unpack(file, into: box) { mount = $0 }
-        guard let fresh = find(root, app.bundleID, 3) else { throw Fail("L'appli attendue n'est pas dans le téléchargement.") }
+        guard let found = find(root, app.bundleID, 3) else { throw Fail("L'appli attendue n'est pas dans le téléchargement.") }
+
+        // Les contrôles portent sur la copie qui sera installée, pas sur l'image disque.
+        progress("Préparation de la copie", 79)
+        let copy = tmp.appendingPathComponent("copie/" + URL(fileURLWithPath: found.path).lastPathComponent)
+        if mount == nil { try fm.createDirectory(at: copy.deletingLastPathComponent(), withIntermediateDirectories: true); try fm.moveItem(atPath: found.path, toPath: copy.path) }
+        else { guard try Shell.run("/usr/bin/ditto", [found.path, copy.path], timeout: 600).ok else { throw Fail("Copie impossible, rien n'a été changé. Vérifie la place libre sur ton Mac.") } }
+        let cleaned = clean(copy)
+        if !cleaned.isEmpty { Log.write("Attributs du Finder retirés de \(cleaned.count) fichiers : " + cleaned.prefix(5).joined(separator: ", ")) }
+        guard let fresh = InstalledApp.read(copy.path) else { throw Fail("L'appli attendue n'est pas dans le téléchargement.") }
 
         progress("Contrôle de la signature", 82)
         guard try Shell.run("/usr/bin/codesign", ["--verify", "--deep", "--strict", fresh.path], timeout: 300).ok else { throw Fail("Signature invalide, rien n'a été changé.") }
@@ -53,9 +62,8 @@ enum Replace {
         let dest = URL(fileURLWithPath: app.path)
         let staged = dest.deletingLastPathComponent().appendingPathComponent(".maj3-" + UUID().uuidString + ".app")
         defer { try? fm.removeItem(at: staged) }
-        guard try Shell.run("/usr/bin/ditto", [fresh.path, staged.path], timeout: 600).ok else {
-            throw Fail("Pas le droit d'écrire dans ce dossier Applications.")
-        }
+        do { try fm.moveItem(at: copy, to: staged) }
+        catch { Log.write("Copie dans Applications : \(error)"); throw Fail("Pas le droit d'écrire dans ce dossier Applications.") }
         // L'ancienne version va dans la corbeille : retour arrière possible.
         let old: URL?
         do { old = try trash(dest) } catch { Log.write("Corbeille : \(error)"); throw Fail(permission) }
@@ -82,6 +90,34 @@ enum Replace {
         guard let m = mountPoint(try run("/usr/bin/hdiutil", ["attach", file.path, "-nobrowse", "-readonly", "-noautoopen", "-mountrandom", box.path, "-plist"], errors: false)) else { throw Fail(unreadable) }
         mounted(m)
         return m
+    }
+    /// Retire ce que le Finder pose sur les fichiers (couleur, icône) : la signature ne le couvre pas et `codesign --strict` le refuse.
+    /// Google Chrome est livré ainsi. Le contenu signé n'est pas touché, et le contrôle strict passe ensuite. Rend les fichiers nettoyés.
+    static func clean(_ app: URL) -> [String] {
+        #if os(macOS)
+        let root = app.path
+        var done: [String] = []
+        for rel in [""] + (FileManager.default.enumerator(atPath: root)?.compactMap { $0 as? String } ?? []) {
+            let p = rel.isEmpty ? root : root + "/" + rel
+            let n = listxattr(p, nil, 0, XATTR_NOFOLLOW)
+            guard n > 0 else { continue }
+            var b = [CChar](repeating: 0, count: n)
+            guard listxattr(p, &b, n, XATTR_NOFOLLOW) > 0 else { continue }
+            let names = b.split(separator: 0).map { String(decoding: $0.map { UInt8(bitPattern: $0) }, as: UTF8.self) }
+            for a in ["com.apple.FinderInfo", "com.apple.ResourceFork"] where names.contains(a) {
+                var ok = removexattr(p, a, XATTR_NOFOLLOW) == 0
+                var st = stat()
+                // Un fichier en lecture seule garde ses attributs : il est ouvert le temps de l'opération.
+                if !ok, lstat(p, &st) == 0, st.st_mode & S_IFMT != S_IFLNK {
+                    chmod(p, (st.st_mode & 0o7777) | 0o200); ok = removexattr(p, a, XATTR_NOFOLLOW) == 0; chmod(p, st.st_mode & 0o7777)
+                }
+                if ok { if done.last != rel { done.append(rel) } } else { Log.write("Attribut \(a) non retiré : \(rel)") }
+            }
+        }
+        return done
+        #else
+        return []
+        #endif
     }
     static let unreadable = "Le fichier téléchargé ne s'ouvre pas, rien n'a été changé. Réessaie. Si ça recommence, ouvre l'appli : elle peut souvent se mettre à jour elle-même."
     static let permission = "Autorise MAJ 3 Clics dans Réglages, Gestion des apps, puis relance."
