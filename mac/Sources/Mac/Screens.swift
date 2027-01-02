@@ -39,6 +39,9 @@ final class Screen: ObservableObject {
     var phase: String { text("phase") }
     var busy: Bool { ["scanning", "installing", "optimizing"].contains(phase) }
     var picked: [Line] { list("items").filter { $0.b("selected") && $0.b("installable") && !["done", "user"].contains($0.s("state")) } }
+    /// Les mises à jour qui ont un interrupteur, et celles qui sont laissées de côté.
+    var choices: [Line] { list("items").filter { $0.b("installable") && $0.s("state") == "waiting" } }
+    var left: [Line] { choices.filter { !$0.b("selected") } }
     var chosen: [Line] { list("options").filter { $0.b("selected") && $0.b("available") } }
 
     /// Le bouton bouge tout de suite, le moteur confirme juste après.
@@ -46,6 +49,11 @@ final class Screen: ObservableObject {
         var l = s[key] as? [[String: Any]] ?? []
         if let i = l.firstIndex(where: { $0["id"] as? String == id }) { l[i]["selected"] = on; s[key] = l }
         send(cmd, ["id": id, "on": on])
+    }
+    func toggleAll(_ on: Bool) {
+        let ids = Set(choices.map { $0.id })
+        s["items"] = (s["items"] as? [[String: Any]] ?? []).map { i in var i = i; if ids.contains(i["id"] as? String ?? "") { i["selected"] = on }; return i }
+        send("selectAll", ["on": on])
     }
     func go() {
         if picked.isEmpty { send("scan", [:]) }
@@ -70,10 +78,12 @@ final class Screen: ObservableObject {
             if bad > 0 { return ("Terminé, \(bad) en échec", (made + " La raison est dans la liste.").trimmingCharacters(in: .whitespaces), .warn) }
             if c("user") > 0 { return ("Encore un clic", "La fenêtre d'Apple est ouverte : termine là-bas.", .warn) }
             if c("skipped") > 0 { return ("Terminé", (made + " \(c("skipped")) laissée\(c("skipped") > 1 ? "s" : "") de côté.").trimmingCharacters(in: .whitespaces), .warn) }
+            if !left.isEmpty { return ("Terminé", (made + " " + plural(left.count, "mise") + " à jour non sélectionnée\(left.count > 1 ? "s" : "").").trimmingCharacters(in: .whitespaces), .good) }
             return ("Ton Mac est à jour", made.isEmpty ? "Rien de plus à installer." : made, .good)
         case "ready":
             let t = todo > 0 ? plural(todo, "point") + " de santé à regarder." : "Santé : rien à signaler."
             if n > 0 { return (n > 1 ? "\(n) mises à jour prêtes" : "1 mise à jour prête", t, .good) }
+            if !left.isEmpty { return ("Rien de sélectionné", "Sélectionne les mises à jour que tu veux installer.", .good) }
             if jobs.contains(where: { $0.s("state") == "failed" }) { return ("Vérification incomplète", "Une source n'a pas répondu.", .warn) }
             return ("Ton Mac est à jour", t, todo > 0 ? .warn : .good)
         default: return ("MAJ 3 Clics", "Vérifie macOS, tes applis et la santé du Mac.", .idle)
@@ -264,7 +274,12 @@ struct Header: View {
             if m.busy { Working(pct: m.num("pct")) } else { Image(nsImage: NSApp.applicationIconImage).resizable().scaleEffect(1.14).accessibilityHidden(true) }
         } end: {
             if m.busy { StopButton(m: m) }
-            else { Button(n > 0 ? "Tout mettre à jour" : "Rechercher") { m.go() }.buttonStyle(.glassProminent).keyboardShortcut(.defaultAction) }
+            else if !m.left.isEmpty {
+                // Sur deux lignes, pour laisser sa place au titre.
+                Button { m.go() } label: { Text("Mettre à jour les\néléments sélectionnés").multilineTextAlignment(.center) }
+                    .accessibilityLabel("Mettre à jour les éléments sélectionnés")
+                    .buttonStyle(.glassProminent).keyboardShortcut(.defaultAction).disabled(n == 0)
+            } else { Button(n > 0 ? "Tout mettre à jour" : "Rechercher") { m.go() }.buttonStyle(.glassProminent).keyboardShortcut(.defaultAction) }
         }
     }
 }
@@ -281,6 +296,7 @@ struct UpdatesView: View {
                     }
                 }
             } else {
+                if m.choices.count > 1 && !m.busy { Section { all } }
                 ForEach(Self.groups, id: \.0) { g, t in
                     let l = items.filter { ($0.s("group") == "Apple" ? "macOS" : $0.s("group")) == g }
                     if !l.isEmpty { Section(t) { ForEach(l) { item($0) } } }
@@ -291,6 +307,15 @@ struct UpdatesView: View {
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) { Header(m: m) }
+    }
+    /// Un seul bouton : il désélectionne tout s'il reste quelque chose de sélectionné, sinon il sélectionne tout.
+    var all: some View {
+        let t = m.choices.count, n = t - m.left.count
+        return HStack {
+            Text("\(n) sur \(t) sélectionnée\(n > 1 ? "s" : "")").foregroundStyle(.secondary)
+            Spacer()
+            Button(n > 0 ? "Tout désélectionner" : "Tout sélectionner") { m.toggleAll(n == 0) }
+        }
     }
     func item(_ i: Line) -> some View {
         let st = i.s("state"), active = st != "waiting"

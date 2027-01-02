@@ -1,5 +1,11 @@
 # Changelog, version Mac
 
+## [1.5.0]
+
+- Nouveau bouton en haut de la liste : « Tout désélectionner », qui devient « Tout sélectionner » quand plus rien n'est sélectionné.
+- Quand tout n'est pas sélectionné, le bouton principal s'appelle « Mettre à jour les éléments sélectionnés ».
+- L'appli n'annonce plus « Ton Mac est à jour » quand il reste des mises à jour non sélectionnées.
+
 ## [1.4.0]
 
 Première version publiée sur GitHub.
