@@ -44,8 +44,6 @@ function Uninstall([int]$Row, [string]$Name) {
     [Windows.Forms.SendKeys]::SendWait('{DOWN}{ENTER}')
     Wait '^(Yes|Oui)$' | Out-Null; Show-Shot "confirm-$Name"
     Click '^(Yes|Oui)$'
-    Wait '^D.sinstallation' | Out-Null
-    Wait '^Tout mettre' | Out-Null
 }
 function Show-Shot([string]$Name) { Shot $Name; Write-Host "PICTURE $($Name -replace '\W') $([Convert]::ToBase64String([IO.File]::ReadAllBytes("$pwd\screens\$Name.png")))" }
 
@@ -68,11 +66,16 @@ try {
     if (Find $again) { throw 'Second button visible during a search' }
     Wait '^Tout mettre' | Out-Null; Shot '2-found-again'
     # Right click on an app: VLC stays and can still be updated, Chrome goes away
-    Uninstall 1 'VLC'; Show-Shot '2b-still-there'
-    Wait '^Tout mettre . jour \(5\)$' | Out-Null
-    Uninstall 0 'Chrome'; Show-Shot '2c-uninstalled'
-    Wait '^Tout mettre . jour \(4\)$' | Out-Null
-    Click '^Tout mettre'
+    Uninstall 1 'VLC'
+    $b = Wait '^Mettre . jour \(4\)$|^Tout mettre . jour \(4\)$'; if (-not $b.Current.IsEnabled) { throw 'The window is frozen during an uninstall' }
+    Show-Shot '2b-uninstalling'
+    Click $again   # a search during the uninstall keeps the grey line, once
+    Wait '^Tout mettre . jour \(4\)$' | Out-Null; Show-Shot '2c-searched'
+    Start-Sleep 5; Show-Shot '2d-still-there'
+    Wait '^Mettre . jour \(4\)$' | Out-Null
+    Uninstall 0 'Chrome'
+    Click '^Mettre . jour \(3\)$'   # the updates wait for the end of the uninstall
+    Start-Sleep 1; Show-Shot '2e-waiting'
     Wait '^Red.marrer le PC$' | Out-Null; Wait $again | Out-Null; Shot '3-installed'
     Click $again
     Wait '^Tout mettre' | Out-Null

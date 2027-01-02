@@ -34,6 +34,8 @@ namespace Maj3Clics
         public string Message = "";
         /// <summary>Vrai quand la désinstallation a échoué : Message dit pourquoi, et la mise à jour reste possible.</summary>
         public bool StillThere;
+        /// <summary>Désinstallation en cours ou en attente : ligne grisée, hors des mises à jour.</summary>
+        public bool Removing;
     }
 
     public sealed class Result
@@ -89,7 +91,7 @@ namespace Maj3Clics
     public static class Runner
     {
         /// <summary>Lance un programme sans fenêtre et rend sa sortie.</summary>
-        public static ProcessResult Run(string exe, string args, int timeoutMinutes, bool capture = true)
+        public static ProcessResult Run(string exe, string args, int timeoutMinutes, bool capture = true, ProcessTree tree = null)
         {
             Log.Write("Commande : " + exe + " " + args);
             var psi = new ProcessStartInfo(exe, args)
@@ -110,6 +112,7 @@ namespace Maj3Clics
                     p.ErrorDataReceived += (s, e) => { if (e.Data != null) lock (sb) sb.AppendLine(e.Data); };
                 }
                 p.Start();
+                tree?.Add(p.Id);
                 if (capture) { p.BeginOutputReadLine(); p.BeginErrorReadLine(); }
                 // On n'interrompt jamais un installeur : on arrête seulement de l'attendre.
                 if (!p.WaitForExit(timeoutMinutes * 60000))

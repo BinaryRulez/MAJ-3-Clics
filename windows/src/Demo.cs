@@ -18,7 +18,7 @@ namespace Maj3Clics
             public bool IsShared(UpdateItem i) => false;
             public Result Uninstall(UpdateItem i, Action<string> p)
             {
-                p("Désinstallation, suis sa fenêtre si elle s'ouvre"); Thread.Sleep(1500);
+                p("Désinstallation, suis sa fenêtre si elle s'ouvre"); Thread.Sleep(4000);
                 return i.Title.StartsWith("VLC") ? new Result(State.Failed, WingetProvider.ExplainUninstall(0)) : new Result(State.Done, "Désinstallé");
             }
             public Result Install(UpdateItem i, Action<string, int> p)
