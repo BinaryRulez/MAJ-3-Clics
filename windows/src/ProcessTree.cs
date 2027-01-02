@@ -15,8 +15,10 @@ namespace Maj3Clics
         public ProcessTree()
         {
             foreach (var p in Snapshot()) _before.Add(p.Id);
+            var copy = Log.Copy;
             new Thread(() =>
             {
+                Log.Copy = copy;
                 // Vite au début : un programme intermédiaire peut ne vivre qu'un instant.
                 for (int n = 0; !_stop; n++) { Look(); Thread.Sleep(n < 600 ? 50 : 300); }
             }) { IsBackground = true }.Start();

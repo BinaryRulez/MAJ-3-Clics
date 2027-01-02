@@ -62,7 +62,7 @@ namespace Maj3Clics
             _main.Click += (s, e) => OnMain();
             _again.Click += (s, e) => { _main.Focus(); StartSearch(); };
             _apps.Toggled += OnToggled; _windows.Toggled += OnToggled;
-            _apps.MenuWanted += ShowMenu;
+            _apps.MenuWanted += ShowMenu; _windows.MenuWanted += ShowMenu;
             _allApps.Click += (s, e) => ToggleAll(false);
             _allWindows.Click += (s, e) => ToggleAll(true);
             _toggle.Click += (s, e) => ShowSettings(!_open);
@@ -310,10 +310,12 @@ namespace Maj3Clics
 
         void ShowMenu(Entry e, Point at)
         {
-            if (Busy || e.Item.State == State.Running || !(e.Provider is IUninstaller u) || !u.CanUninstall(e.Item)) return;
+            if (Busy || e.Item.State == State.Running) return;
             _menu.Items.Clear();
-            _menu.Items.Add("Désinstaller " + e.Item.Title.Replace("&", "&&") + "…", null, (s, a) => Uninstall(e, u.IsShared(e.Item)));
-            _menu.Show(_apps, at);
+            var list = IsWindows(e) ? _windows : _apps;
+            if (e.Item.Detail != null) _menu.Items.Add("Copier le détail", null, (s, a) => list.CopyDetail(e));
+            if (e.Provider is IUninstaller u && u.CanUninstall(e.Item)) _menu.Items.Add("Désinstaller " + e.Item.Title.Replace("&", "&&") + "…", null, (s, a) => Uninstall(e, u.IsShared(e.Item)));
+            if (_menu.Items.Count > 0) _menu.Show(list, at);
         }
 
         void Uninstall(Entry e, bool shared)
@@ -330,7 +332,7 @@ namespace Maj3Clics
             // Le reste de l'appli continue : seule cette ligne est prise.
             var it = e.Item;
             var old = it.State;
-            it.State = State.Running; it.Removing = true; it.Selected = false; it.Problem = false; it.Message = "Désinstallation";
+            it.State = State.Running; it.Removing = true; it.Selected = false; it.Problem = false; it.Detail = null; it.Message = "Désinstallation";
             _removing++;
             if (_step == Step.Install) ShowReady(true); else Show(_step, _head, _detail);
             Worker(() =>

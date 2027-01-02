@@ -1,5 +1,9 @@
 # Changelog, version Windows
 
+## [3.12.0]
+
+- Chaque ligne en échec a un bouton « Copier le détail » : programme, versions, erreur et journal de l'action, prêts à coller. Il existe aussi au clic droit, et avec Ctrl+C sur la ligne choisie.
+
 ## [3.11.0]
 
 - Les noms et les messages trop longs passent sur deux lignes, au lieu de finir par des points de suspension.

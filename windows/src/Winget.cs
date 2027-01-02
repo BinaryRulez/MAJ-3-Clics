@@ -108,7 +108,7 @@ namespace Maj3Clics
             {
                 var r = Runner.Run(Exe, args, 30, true, tree);
                 int code = r.ExitCode;
-                if (code != 0) Log.Write(r.Output);
+                Log.Write(r.Output);
                 // Installé pour un seul utilisateur : winget refuse en administrateur.
                 if (NeedsUser(code)) code = AsUser.Run("\"" + Exe + "\" " + args, 30, tree);
 

@@ -55,6 +55,8 @@ En ligne de commande, en administrateur : `MAJ-3-Clics.exe --windows-update on`,
 - Bluetooth Intel avant la version 24.50, dont l'installeur ouvre une fenêtre
 - Nouvelle version de Windows et mises à jour facultatives
 
+En cas d'échec, **Copier le détail** sur la ligne donne de quoi comprendre la panne. Ton nom de session Windows y est masqué dans les chemins.
+
 Journal : `C:\ProgramData\MAJ-3-Clics\journal.txt`. Désinstallation : Paramètres, Applications.
 
 ## Compiler
