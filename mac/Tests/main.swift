@@ -185,6 +185,13 @@ for close in [false, true] {
     eq(JSONSerialization.isValidJSONObject(e.snapshot()), true, "json")
 }
 // En plus, sans bloquer : un vrai téléchargement donné en argument, avec l'identifiant de l'appli attendue.
+// « remplacer <adresse> <appli> » : la vraie mise à jour, du téléchargement au remplacement.
+if CommandLine.arguments.count == 4, CommandLine.arguments[1] == "remplacer", let u = URL(string: CommandLine.arguments[2]), let a = InstalledApp.read(CommandLine.arguments[3]) {
+    Log.record()
+    let r = Result { try Replace.install(.init(url: u, sha256: nil, edSignature: nil), over: a, stop: { false }) { _, _ in } }
+    print(Log.recorded().joined(separator: "\n")); print("REMPLACEMENT \(a.name) \(a.version) : \(r)")
+    if case .failure = r { exit(1) }; exit(0)
+}
 if CommandLine.arguments.count == 3 {
     let f = URL(fileURLWithPath: CommandLine.arguments[1]), d = [UInt8]((try? FileHandle(forReadingFrom: f).readData(ofLength: 6)) ?? Data())
     var m = ""

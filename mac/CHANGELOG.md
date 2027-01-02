@@ -1,5 +1,10 @@
 # Changelog, version Mac
 
+## [1.5.5]
+
+- Google Chrome ne s'arrête plus sur « Signature invalide ». Son fichier contient des marques du Finder que macOS refuse dans une appli signée : elles sont retirées de la copie, puis la signature est contrôlée aussi strictement qu'avant.
+- Le contrôle porte maintenant sur la copie installée, et non plus sur le téléchargement.
+
 ## [1.5.4]
 
 - Une mise à jour en échec a un bouton « Copier le détail », dans la liste et dans l'historique de l'onglet Activité. Le texte copié contient la raison, les versions, l'adresse du fichier et le journal de cette mise à jour, sans le nom de ton compte.
