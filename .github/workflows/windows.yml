@@ -37,6 +37,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           CHANGELOG: windows/CHANGELOG.md
+          PATHS: windows install.ps1 .github/workflows/windows.yml
         run: bash .github/plan.sh windows/src/Maj3Clics.csproj release-windows
 
   build:
