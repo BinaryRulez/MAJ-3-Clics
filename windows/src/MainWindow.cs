@@ -317,7 +317,7 @@ namespace Maj3Clics
                     else { e.Item.State = old; e.Item.StillThere = true; e.Item.Message = r.Message; }
                     _reboot |= r.State == State.NeedsReboot;
                     if (step == Step.Install) ShowReady(true); else Show(_reboot ? Step.Reboot : step, head, "");
-                    _detail = gone ? name + " est désinstallé." + (r.State == State.NeedsReboot ? " Redémarre pour finir." : "") : name + " n'a pas été désinstallé, voir la liste.";
+                    _detail = gone ? name + " est désinstallé." + (r.State == State.NeedsReboot ? " Redémarre pour finir." : "") : name + " : " + char.ToLower(r.Message[0]) + r.Message.Substring(1) + ".";
                     Invalidate();
                     UninstallFinished?.Invoke(Ready().Count, _detail);
                 });
