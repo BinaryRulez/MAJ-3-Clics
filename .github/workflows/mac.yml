@@ -82,7 +82,10 @@ jobs:
           codesign --force --sign - "old/MAJ 3 Clics.app"
           ditto -c -k --keepParent "old/MAJ 3 Clics.app" old/MAJ-3-Clics-Mac.zip
           rm -r "old/MAJ 3 Clics.app"
+      # Not on GitHub's Intel Mac: its icon service never answers, so the window freezes and the app cannot close.
+      # A release whose files come from there is not tested for real yet: say so to Ben, with the steps to try.
       - name: Install, update, reinstall
+        if: matrix.os == 'macos-26'
         timeout-minutes: 5
         run: Tests/installation.sh old/MAJ-3-Clics-Mac.zip dist/MAJ-3-Clics-Mac.zip
       - name: Is the other Mac already done?
