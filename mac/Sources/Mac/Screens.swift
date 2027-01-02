@@ -141,7 +141,7 @@ struct Row<Lead: View, End: View>: View {
             lead()
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
-                    Text(title).lineLimit(1)
+                    Text(title).fixedSize(horizontal: false, vertical: true)
                     if !tag.isEmpty { Text(tag).font(.caption.weight(.medium)).foregroundStyle(tagColor) }
                 }
                 if !text.isEmpty { Text(text).font(.callout).foregroundStyle(color).fixedSize(horizontal: false, vertical: true) }
@@ -244,6 +244,7 @@ struct Banner<Lead: View, End: View>: View {
                 Text(title).font(.title.weight(.bold)).lineLimit(1).minimumScaleFactor(0.6).contentTransition(.numericText())
                 Text(text).font(.body).foregroundStyle(.secondary).lineLimit(2).contentTransition(.opacity)
             }
+            .help(title + "\n" + text)   // un texte coupé reste lisible au survol
             Spacer(minLength: 12)
             end().controlSize(.extraLarge).fixedSize()
         }
@@ -532,6 +533,7 @@ struct FollowView: View {
                     Text(title).font(.headline).lineLimit(1)
                     Text(line).font(.callout).foregroundStyle(.secondary).lineLimit(1).monospacedDigit()
                 }
+                .help(title + "\n" + line)
                 Spacer(minLength: 4)
                 round(m.small ? "chevron.down" : "chevron.up", m.small ? "Agrandir" : "Réduire") { m.send("size", ["small": !m.small]) }
                 if !m.busy { round("xmark", "Fermer") { m.send("closeOverlay", [:]) } }
@@ -549,7 +551,8 @@ struct FollowView: View {
                                     Spacer(minLength: 8)
                                     Text(j.s("state") == "running" ? (j.i("pct") >= 0 ? "\(j.i("pct")) %" : time(j.i("secs"))) : j.s("detail")).font(.callout).foregroundStyle(.secondary).lineLimit(1).monospacedDigit()
                                 }
-                                .opacity(j.s("state") == "waiting" ? 0.55 : 1).padding(.vertical, 5).id(j.id)
+                                .opacity(j.s("state") == "waiting" ? 0.55 : 1).padding(.vertical, 5).contentShape(Rectangle())
+                                .help(j.s("detail").isEmpty ? j.s("title") : j.s("title") + "\n" + j.s("detail")).id(j.id)
                             }
                         }
                         .padding(.horizontal, 16).padding(.vertical, 6)

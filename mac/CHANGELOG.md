@@ -1,5 +1,10 @@
 # Changelog, version Mac
 
+## [1.5.2]
+
+- Les noms longs s'affichent en entier dans la liste, sur plusieurs lignes s'il le faut.
+- Un texte coupé, en haut de la fenêtre ou dans le suivi flottant, s'affiche en entier quand la souris passe dessus.
+
 ## [1.5.1]
 
 - Le bouton « Mettre à jour les éléments sélectionnés » s'affiche en entier.

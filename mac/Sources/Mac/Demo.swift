@@ -18,7 +18,7 @@ enum Demo {
         }
         let major = item("sparkle", "Appli", "Éditeur de photos", "8.2", "9.0", "", "Nouvelle version majeure, à toi de choisir"); major.selected = false
         return [Fake("macos", "macOS et Apple", [item("macos", "macOS", "macOS Tahoe 26.5", "26.4", "26.5", "3,7 Go", "Se termine dans Réglages, avec un redémarrage")]),
-                Fake("sparkle", "Flux des développeurs", [item("sparkle", "Appli", "Lecteur vidéo", "3.0.21", "3.0.24"), major]),
+                Fake("sparkle", "Flux des développeurs", [item("sparkle", "Appli", "Lecteur vidéo avec un nom beaucoup trop long pour tenir sur une seule ligne de la fenêtre, même quand elle est agrandie", "3.0.21", "3.0.24"), major]),
                 Fake("brew", "Homebrew", [item("brew", "Homebrew", "git", "2.51.0", "2.52.1")])]
     }
 }
