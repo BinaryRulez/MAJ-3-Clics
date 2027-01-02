@@ -1,5 +1,11 @@
 # Changelog, version Windows
 
+## [3.6.0]
+
+- Deux colonnes : les applis et les pilotes à gauche, les mises à jour de Windows à droite.
+- Le bouton « Réglages Windows Update », en haut de la colonne Windows, ouvre ses réglages dans une troisième colonne. Le clic droit sur l'icône les ouvre au même endroit.
+- La fenêtre se règle en hauteur : tire son bord du bas ou du haut. L'appli retient la hauteur choisie.
+
 ## [3.5.0]
 
 - L'écran « Windows Update » montre maintenant l'état de tout ce dont Windows a besoin pour se mettre à jour, et pas seulement ce qui bloque : services, réglages, tâches, fichiers, réseau, espace disque et redémarrage en attente.
