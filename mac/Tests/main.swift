@@ -134,6 +134,25 @@ do {
     eq(go(h, "1.4.0", toBin), "", "échange"); eq(version(), "1.4.0", "nouvelle en place"); eq(InstalledApp.read(bin.path)?.version, "1.3.0", "ancienne gardée")
     eq(try tfm.contentsOfDirectory(atPath: dest.deletingLastPathComponent().path), ["MAJ 3 Clics.app"], "rien ne traîne")
 }
+do {
+    // Les deux façons de comprimer une image disque dont le début ressemble à une archive.
+    let box = URL(fileURLWithPath: td).appendingPathComponent("images"), app = box.appendingPathComponent("src/Essai.app/Contents")
+    try tfm.createDirectory(at: app, withIntermediateDirectories: true)
+    try PropertyListSerialization.data(fromPropertyList: ["CFBundleIdentifier": "x.essai", "CFBundleShortVersionString": "1.0"], format: .xml, options: 0).write(to: app.appendingPathComponent("Info.plist"))
+    try tfm.copyItem(atPath: "/bin/bash", toPath: app.path + "/contenu")
+    for f in ["ULMO", "UDBZ"] {
+        let img = box.appendingPathComponent(f + ".dmg")
+        eq(try Shell.run("/usr/bin/hdiutil", ["create", "-quiet", "-srcfolder", box.path + "/src", "-format", f, img.path], timeout: 120).code, 0, "image d'essai " + f)
+        eq(Replace.kind(img), .dmg, "image " + f)
+        var m = ""
+        let root = try Replace.unpack(img, into: box.appendingPathComponent(f)) { m = $0 }
+        eq(Replace.find(root, "x.essai", 3)?.version, "1.0", "appli dans l'image " + f)
+        _ = try Shell.run("/usr/bin/hdiutil", ["detach", m, "-force"], timeout: 60)
+    }
+    let tar = box.appendingPathComponent("a.tar.xz"); _ = try Shell.run("/usr/bin/tar", ["-cJf", tar.path, "-C", box.path + "/src", "."]); eq(Replace.kind(tar), .tar, "archive xz")
+    let junk = box.appendingPathComponent("junk"); try Data("<html>".utf8).write(to: junk)
+    do { _ = try Replace.unpack(junk, into: box.appendingPathComponent("j")) { _ in }; eq(true, false, "fichier illisible") } catch { eq(error.localizedDescription, Replace.unreadable, "message clair") }
+}
 // moteur complet, fournisseurs fictifs
 final class Fake: Provider {
     let key: String, name: String, f: (UpdateItem) throws -> Outcome; let t: [String]
@@ -161,5 +180,13 @@ for close in [false, true] {
     eq(st, ["S": .user, "Bonne": .done, "Mauvaise": .failed, "Ouverte": close ? .done : .skipped, "Majeure": .waiting], "résultats")
     eq(e.jobs.last?.title, "S", "fenêtres Apple en dernier"); eq(events.contains("quit /A/Ouverte.app"), close, "fermeture"); eq(events.contains("open /A/Ouverte.app"), close, "réouverture")
     eq(JSONSerialization.isValidJSONObject(e.snapshot()), true, "json")
+}
+// En plus, sans bloquer : un vrai téléchargement donné en argument, avec l'identifiant de l'appli attendue.
+if CommandLine.arguments.count == 3 {
+    let f = URL(fileURLWithPath: CommandLine.arguments[1]), d = [UInt8]((try? FileHandle(forReadingFrom: f).readData(ofLength: 6)) ?? Data())
+    var m = ""
+    let r = Result { try Replace.unpack(f, into: URL(fileURLWithPath: td).appendingPathComponent("vrai")) { m = $0 } }
+    print("VRAI FICHIER : début \(d.map { String(format: "%02x", $0) }.joined()), \(Replace.kind(f)), \((try? r.get()).flatMap { Replace.find($0, CommandLine.arguments[2], 3) }.map { $0.name + " " + $0.version } ?? "appli non trouvée : \(r)")")
+    if !m.isEmpty { _ = try? Shell.run("/usr/bin/hdiutil", ["detach", m, "-force"], timeout: 60) }
 }
 print("\(n - bad)/\(n) contrôles réussis"); exit(bad == 0 ? 0 : 1)
