@@ -1,5 +1,9 @@
 # Changelog, version Mac
 
+## [1.5.1]
+
+- Le bouton « Mettre à jour les éléments sélectionnés » s'affiche en entier.
+
 ## [1.5.0]
 
 - Nouveau bouton en haut de la liste : « Tout désélectionner », qui devient « Tout sélectionner » quand plus rien n'est sélectionné.

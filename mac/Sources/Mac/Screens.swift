@@ -179,7 +179,7 @@ struct TabIcon: View {
 }
 struct MainView: View {
     @ObservedObject var m: Screen
-    static let size = NSSize(width: 940, height: 680), least = NSSize(width: 800, height: 520)
+    static let size = NSSize(width: 940, height: 680), least = NSSize(width: 880, height: 520)
     var body: some View {
         NavigationSplitView {
             List(selection: $m.tab) {
@@ -275,9 +275,8 @@ struct Header: View {
         } end: {
             if m.busy { StopButton(m: m) }
             else if !m.left.isEmpty {
-                // Sur deux lignes, pour laisser sa place au titre.
-                Button { m.go() } label: { Text("Mettre à jour les\néléments sélectionnés").multilineTextAlignment(.center) }
-                    .accessibilityLabel("Mettre à jour les éléments sélectionnés")
+                // Sur une seule ligne : un bouton de macOS coupe la seconde.
+                Button("Mettre à jour les éléments sélectionnés") { m.go() }
                     .buttonStyle(.glassProminent).keyboardShortcut(.defaultAction).disabled(n == 0)
             } else { Button(n > 0 ? "Tout mettre à jour" : "Rechercher") { m.go() }.buttonStyle(.glassProminent).keyboardShortcut(.defaultAction) }
         }
