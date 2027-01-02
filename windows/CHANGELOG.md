@@ -1,5 +1,12 @@
 # Changelog, version Windows
 
+## [3.10.0]
+
+- Pendant les mises à jour, les interrupteurs restent visibles mais montrent un cadenas, et chaque ligne dit si elle sera mise à jour, l'est en ce moment ou ne le sera pas. Tout se déverrouille à la fin.
+- Les boutons qui ne servent pas pendant ce temps sont grisés, au lieu de disparaître ou de ne pas répondre.
+- « Arrêter » laisse finir la mise à jour commencée et annule les suivantes. Le bouton affiche « Arrêt en cours… », avec l'explication juste en dessous. Ce qui reste est prêt à être relancé.
+- Une mise à jour ratée retrouve son interrupteur, pour réessayer sans refaire une recherche.
+
 ## [3.9.0]
 
 - L'appli reste utilisable pendant une désinstallation. Seule la ligne du programme est grisée, et il sort des mises à jour choisies.

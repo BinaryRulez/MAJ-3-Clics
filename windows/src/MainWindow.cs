@@ -133,10 +133,25 @@ namespace Maj3Clics
                 case Step.Search: case Step.Finished: StartSearch(); break;
                 case Step.Install: StartInstall(); break;
                 case Step.Installing:
-                    _stop = true; _main.Enabled = false; _main.Text = "Arrêt après cet élément…"; break;
+                    Stop(); break;
                 case Step.Reboot: Reboot(); break;
             }
         }
+
+        /// <summary>L'élément commencé va jusqu'au bout : le couper pourrait laisser un programme à moitié installé.</summary>
+        void Stop()
+        {
+            _stop = true;
+            _apps.Stopping = _windows.Stopping = true;
+            _main.Enabled = false; _main.Text = _main.AccessibleName = "Arrêt en cours…";
+            _again.Visible = false;
+            bool started = _entries.Any(e => e.Item.State == State.Running && !e.Item.Removing);
+            int left = Ready().Count;
+            _stopText = (started ? "La mise à jour déjà commencée se termine, puis tout s'arrête." : "La préparation se termine, puis tout s'arrête.")
+                + (left > 1 ? " Les " + left + " suivantes ne se feront pas." : left == 1 ? " La suivante ne se fera pas." : "");
+            _apps.Invalidate(); _windows.Invalidate(); Invalidate();
+        }
+        string _stopText = "";
 
         void Show(Step step, string head, string detail)
         {
@@ -144,16 +159,19 @@ namespace Maj3Clics
             _main.Enabled = step != Step.Searching && (step != Step.Install || Ready().Count > 0);
             _main.Quiet = step == Step.Installing;
             _apps.Locked = _windows.Locked = Busy;
+            _apps.Installing = _windows.Installing = Installing;
+            _apps.Stopping = _windows.Stopping = false; _stopText = "";
+            _settings.FollowWork();
             // Pas de relecture de _again.Visible : il répond toujours faux quand la fenêtre est cachée.
-            bool again = step == Step.Install || step == Step.Reboot;
-            _again.Visible = again;
+            bool again = step == Step.Install || step == Step.Installing || step == Step.Reboot;
+            _again.Visible = again; _again.Enabled = !Busy;
             int n = Ready().Count;
             _main.Text = step == Step.Searching ? "Recherche en cours…" : step == Step.Install ? (n < 2 ? "Mettre à jour" : Waiting(e => !e.Item.Firmware).All(e => e.Item.Selected) ? "Tout mettre à jour (" + n + ")" : "Mettre à jour (" + n + ")")
                 : step == Step.Installing ? "Arrêter" : step == Step.Reboot ? "Redémarrer le PC" : step == Step.Finished ? "Vérifier à nouveau" : "Rechercher";
             _main.AccessibleName = _main.Text;
             ShowAll(_allApps, "Applis et pilotes", Waiting(e => !IsWindows(e)));
             ShowAll(_allWindows, "Windows", Waiting(IsWindows));
-            bool failed = _entries.Any(e => e.Item.State == State.Failed);
+            bool failed = _entries.Any(e => e.Item.State == State.Failed || e.Item.Problem);
             if (step == Step.Searching) _ring.Set(-1, Theme.Blue, true);
             else if (step == Step.Installing) _ring.Set(Math.Max(0, _ring.Value), Theme.Green, true);
             else if (step == Step.Search) _ring.Set(0, Theme.Green, false);
@@ -202,7 +220,7 @@ namespace Maj3Clics
 
         void ShowAll(PillButton button, string column, List<Entry> entries)
         {
-            button.Visible = !Busy && entries.Count > 0;
+            button.Visible = _step != Step.Searching && entries.Count > 0; button.Enabled = !Busy;
             button.Text = entries.Any(e => e.Item.Selected) ? "Tout désactiver" : "Tout activer";
             button.AccessibleName = button.Text + ", " + column;
             button.Invalidate();
@@ -277,10 +295,12 @@ namespace Maj3Clics
                 Ui(() =>
                 {
                     _reboot |= sum.Reboot;
+                    // Une mise à jour ratée retrouve son interrupteur, pour pouvoir réessayer.
+                    foreach (var e in ready.Where(e => e.Item.State == State.Failed)) { e.Item.State = State.Waiting; e.Item.Problem = true; e.Item.Selected = false; }
                     string head = sum.Stopped ? "Arrêté" : sum.Failed > 0 ? "Terminé, " + sum.Failed + " en échec" : "Terminé";
                     string text = sum.Done + " sur " + sum.Total + (sum.Done > 1 ? " installées. " : " installée. ") + (_reboot ? "Enregistre ton travail, puis redémarre." : "Pas besoin de redémarrer.");
                     if (!sum.RestorePoint) Log.Write("Installation faite sans nouveau point de restauration.");
-                    Show(_reboot ? Step.Reboot : Step.Finished, head, text);
+                    Show(sum.Stopped && Ready().Count > 0 ? Step.Install : _reboot ? Step.Reboot : Step.Finished, head, text);
                     InstallFinished?.Invoke(head + ". " + text);
                 });
             });
@@ -310,7 +330,7 @@ namespace Maj3Clics
             // Le reste de l'appli continue : seule cette ligne est prise.
             var it = e.Item;
             var old = it.State;
-            it.State = State.Running; it.Removing = true; it.Selected = false; it.StillThere = false; it.Message = "Désinstallation";
+            it.State = State.Running; it.Removing = true; it.Selected = false; it.Problem = false; it.Message = "Désinstallation";
             _removing++;
             if (_step == Step.Install) ShowReady(true); else Show(_step, _head, _detail);
             Worker(() =>
@@ -322,7 +342,7 @@ namespace Maj3Clics
                     it.Removing = false;
                     bool gone = r.State != State.Failed;
                     if (gone) { _entries.Remove(e); _apps.Remove(e); }
-                    else { it.State = old; it.StillThere = true; it.Message = r.Message; }
+                    else { it.State = old; it.Problem = true; it.Message = r.Message; }
                     _reboot |= r.State == State.NeedsReboot;
                     string text = gone ? name + " est désinstallé." + (r.State == State.NeedsReboot ? " Redémarre pour finir." : "") : name + " : " + char.ToLower(r.Message[0]) + r.Message.Substring(1) + ".";
                     // Une recherche ou une installation en cours garde son propre texte.
@@ -356,6 +376,7 @@ namespace Maj3Clics
             int x = Theme.S(Pad), col = Column, w = x + Both - HeadX;
             Theme.Write(g, _head, _headline, Theme.Text, new Rectangle(HeadX, Theme.S(62), w, Theme.S(34)));
             Theme.Write(g, _detail, _text, Theme.Dim, new Rectangle(HeadX, Theme.S(98), w, Theme.S(24)));
+            if (_stopText.Length > 0) Theme.Write(g, _stopText, _text, Theme.Amber, new Rectangle(HeadX, Theme.S(188), w, Theme.S(22)));
             int y = Theme.S(Lists - 42), h = Theme.S(32);
             Theme.Write(g, "Applis et pilotes", _column, Theme.Text, new Rectangle(x, y, _allApps.Left - x, h));
             Theme.Write(g, "Windows", _column, Theme.Text, new Rectangle(x + col + Theme.S(Gap), y, _allWindows.Left - x - col - Theme.S(Gap), h));

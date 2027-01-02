@@ -152,6 +152,10 @@ namespace Maj3Clics
         bool _drag;
         readonly Font _title = Theme.Font(14.5f, FontStyle.Regular, true), _sub = Theme.Font(12.5f);
         public bool Locked;
+        /// <summary>Mises à jour en cours : les interrupteurs restent visibles mais verrouillés, et chaque ligne dit ce qui l'attend.</summary>
+        public bool Installing;
+        /// <summary>Arrêt demandé : ce qui n'a pas commencé ne sera pas installé.</summary>
+        public bool Stopping;
         public string EmptyText = "";
         /// <summary>L'utilisateur veut changer l'interrupteur.</summary>
         public event Action<Entry> Toggled;
@@ -271,29 +275,36 @@ namespace Maj3Clics
             if (index == _focus && Focused)
                 using (var p = Theme.Round(new RectangleF(r.X + 1, r.Y + 1, r.Width - 2, r.Height - 2), Theme.S(14))) using (var pen = new Pen(Theme.Dim, 1)) g.DrawPath(pen, p);
 
+            bool waits = Installing && it.State == State.Waiting && it.Installable, skipped = waits && (Stopping || !it.Selected);
+            bool updating = Installing && it.State == State.Running && !it.Removing;
+            if (updating)
+                using (var p = Theme.Round(new RectangleF(r.X + 1, r.Y + 1, r.Width - 2, r.Height - 2), Theme.S(14))) using (var pen = new Pen(Theme.Blue, Theme.S(1.5f))) g.DrawPath(pen, p);
             Kind(it, out var tint, out var glyph);
-            if (it.Removing) tint = Theme.Dim;
+            if (it.Removing || skipped) tint = Theme.Dim;
             int d = Theme.S(36);
             var badge = new Rectangle(r.X + Theme.S(14), r.Y + (r.Height - d) / 2, d, d);
             Theme.Fill(g, badge, Theme.S(11), Color.FromArgb((tint.R + 2 * Theme.Card.R) / 3, (tint.G + 2 * Theme.Card.G) / 3, (tint.B + 2 * Theme.Card.B) / 3));
             Theme.Write(g, glyph, _title, tint, badge, TextFormatFlags.HorizontalCenter);
 
             int right = Theme.S(60), x = badge.Right + Theme.S(12), w = r.Right - right - x;
-            Theme.Write(g, it.Title, _title, it.Removing ? Theme.Dim : Theme.Text, new Rectangle(x, r.Y + Theme.S(12), w, Theme.S(21)));
+            Theme.Write(g, it.Title, _title, it.Removing || skipped ? Theme.Dim : Theme.Text, new Rectangle(x, r.Y + Theme.S(12), w, Theme.S(21)));
+            string plan = !waits ? null : !skipped ? "Sera mis à jour" : it.Selected ? "Arrêt demandé, ne sera pas mis à jour" : "Ne sera pas mis à jour";
             string sub = it.Message.Length > 0 ? it.Message
-                : string.Join("  ·  ", new[] { it.Current.Length > 0 && it.Available.Length > 0 ? it.Current + " → " + it.Available : it.Available, it.Note }.Where(t => !string.IsNullOrEmpty(t)));
-            var ink = it.State == State.Failed || it.StillThere ? Theme.Red : it.State == State.NeedsReboot || it.State == State.Skipped ? Theme.Amber
+                : string.Join("  ·  ", new[] { plan, it.Current.Length > 0 && it.Available.Length > 0 ? it.Current + " → " + it.Available : it.Available, it.Note }.Where(t => !string.IsNullOrEmpty(t)));
+            var ink = it.State == State.Failed || it.Problem ? Theme.Red : it.State == State.NeedsReboot || it.State == State.Skipped ? Theme.Amber
                 : it.State == State.Done ? Theme.Green : it.State == State.Running && !it.Removing ? Theme.Blue : Theme.Dim;
             Theme.Write(g, sub, _sub, ink, new Rectangle(x, r.Y + Theme.S(34), w, Theme.S(19)));
 
             var spot = new RectangleF(r.Right - Theme.S(48), r.Y + r.Height / 2f - Theme.S(11), Theme.S(22), Theme.S(22));
-            if (it.State == State.Waiting)
+            if (it.State == State.Waiting || updating)
             {
                 if (!it.Installable) return;
                 var sw = new RectangleF(r.Right - Theme.S(54), r.Y + r.Height / 2f - Theme.S(11), Theme.S(40), Theme.S(22));
-                Theme.Fill(g, sw, sw.Height / 2, it.Selected ? Theme.Green : Theme.Line);
+                Theme.Fill(g, sw, sw.Height / 2, Installing ? Mix(it.Selected ? Theme.Green : Theme.Line) : it.Selected ? Theme.Green : Theme.Line);
                 float k = Theme.S(16), m = Theme.S(3);
-                using (var b = new SolidBrush(Color.White)) g.FillEllipse(b, it.Selected ? sw.Right - k - m : sw.X + m, sw.Y + m, k, k);
+                var knob = new RectangleF(it.Selected ? sw.Right - k - m : sw.X + m, sw.Y + m, k, k);
+                using (var b = new SolidBrush(Installing ? Theme.Dim : Color.White)) g.FillEllipse(b, knob);
+                if (Installing) Padlock(g, knob);
             }
             else if (it.State == State.Done || it.State == State.NeedsReboot)
             {
@@ -303,6 +314,16 @@ namespace Maj3Clics
             else if (it.State == State.Running)
                 using (var b = new SolidBrush(ink)) for (int k = 0; k < 3; k++) g.FillEllipse(b, spot.X + k * Theme.S(8), spot.Y + Theme.S(9), Theme.S(5), Theme.S(5));
             else Theme.Write(g, "!", _title, ink, Rectangle.Round(spot), TextFormatFlags.HorizontalCenter);
+        }
+
+        /// <summary>La même couleur, éteinte.</summary>
+        static Color Mix(Color c) => Color.FromArgb((c.R + Theme.Card.R) / 2, (c.G + Theme.Card.G) / 2, (c.B + Theme.Card.B) / 2);
+
+        static void Padlock(Graphics g, RectangleF r)
+        {
+            float u = r.Width / 16f;
+            using (var pen = new Pen(Theme.Back, 1.5f * u)) g.DrawArc(pen, r.X + 5.6f * u, r.Y + 3.2f * u, 4.8f * u, 7 * u, 180, 180);
+            using (var b = new SolidBrush(Theme.Back)) g.FillRectangle(b, r.X + 4.3f * u, r.Y + 7 * u, 7.4f * u, 5.4f * u);
         }
 
         protected override void Dispose(bool disposing) { if (disposing) { _title.Dispose(); _sub.Dispose(); } base.Dispose(disposing); }
