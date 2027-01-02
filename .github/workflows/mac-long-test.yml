@@ -1,10 +1,11 @@
 name: Mac, long tests
 
 # A real search on both kinds of Mac, and the window.
-# They run beside the quick tests, on every pull request. A release does not wait for them.
+# They run after the merge: GitHub lends a few Macs at a time to the whole account, and the quick build needs them first.
 
 on:
-  pull_request:
+  push:
+    branches: [main]
     paths: [mac/**, .github/workflows/mac*.yml]
   workflow_dispatch:
 

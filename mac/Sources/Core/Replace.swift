@@ -35,24 +35,7 @@ enum Replace {
         let box = tmp.appendingPathComponent("contenu")
         var mount: String?
         defer { if let m = mount { _ = try? Shell.run("/usr/bin/hdiutil", ["detach", m, "-force"], timeout: 60) } }
-        let root: String
-        switch kind(file) {
-        case .zip:
-            guard try Shell.run("/usr/bin/ditto", ["-x", "-k", file.path, box.path], timeout: 600).ok else { throw Fail("Archive illisible.") }
-            root = box.path
-        case .tar:
-            try fm.createDirectory(at: box, withIntermediateDirectories: true)
-            guard try Shell.run("/usr/bin/tar", ["-xf", file.path, "-C", box.path], timeout: 600).ok else { throw Fail("Archive illisible.") }
-            root = box.path
-        case .pkg:
-            throw Fail("Cette appli s'installe avec un programme à part : ouvre-la pour la mettre à jour.")
-        case .dmg:
-            try fm.createDirectory(at: box, withIntermediateDirectories: true)
-            let r = try Shell.run("/usr/bin/hdiutil", ["attach", file.path, "-nobrowse", "-readonly", "-noautoopen", "-mountrandom", box.path, "-plist"], timeout: 300)
-            mount = mountPoint(r.out)
-            guard let m = mount else { throw Fail("Image disque illisible.") }
-            root = m
-        }
+        let root = try unpack(file, into: box) { mount = $0 }
         guard let fresh = find(root, app.bundleID, 3) else { throw Fail("L'appli attendue n'est pas dans le téléchargement.") }
 
         progress("Contrôle de la signature", 82)
@@ -81,6 +64,23 @@ enum Replace {
         guard let now = InstalledApp.read(dest.path), Version.compare(now.version, fresh.version) == 0 else { throw Fail("La version installée ne correspond pas.") }
         return now.version
     }
+    /// Ouvre le téléchargement et rend le dossier où chercher l'appli. `mounted` reçoit l'image disque à éjecter ensuite.
+    static func unpack(_ file: URL, into box: URL, mounted: (String) -> Void) throws -> String {
+        func run(_ tool: String, _ args: [String], errors: Bool = true) throws -> String {
+            let r = try Shell.run(tool, args, timeout: 600, mergeErrors: errors)
+            if !r.ok { Log.write("\(tool), code \(r.code) : \(r.out.prefix(500))"); throw Fail(unreadable) }
+            return r.out
+        }
+        let k = kind(file)
+        if k == .pkg { throw Fail("Cette appli s'installe avec un programme à part : ouvre-la pour la mettre à jour.") }
+        if k == .zip { _ = try run("/usr/bin/ditto", ["-x", "-k", file.path, box.path]); return box.path }
+        try FileManager.default.createDirectory(at: box, withIntermediateDirectories: true)
+        if k == .tar { _ = try run("/usr/bin/tar", ["-xf", file.path, "-C", box.path]); return box.path }
+        guard let m = mountPoint(try run("/usr/bin/hdiutil", ["attach", file.path, "-nobrowse", "-readonly", "-noautoopen", "-mountrandom", box.path, "-plist"], errors: false)) else { throw Fail(unreadable) }
+        mounted(m)
+        return m
+    }
+    static let unreadable = "Le fichier téléchargé ne s'ouvre pas, rien n'a été changé. Réessaie. Si ça recommence, ouvre l'appli : elle peut souvent se mettre à jour elle-même."
     static let permission = "Autorise MAJ 3 Clics dans Réglages, Gestion des apps, puis relance."
 
     static func sha256(_ file: URL) throws -> String {
@@ -121,14 +121,11 @@ enum Replace {
         guard let h = try? FileHandle(forReadingFrom: f) else { return .dmg }
         defer { try? h.close() }
         let b = [UInt8](h.readData(ofLength: 300))
+        // Une image disque se reconnaît à sa fin, « koly » : son début peut ressembler à une archive bzip2 ou xz, comme celle de Google Chrome.
+        if let n = try? h.seekToEnd(), n >= 512, (try? h.seek(toOffset: n - 512)) != nil, h.readData(ofLength: 4) == Data("koly".utf8) { return .dmg }
         if b.starts(with: [0x50, 0x4B]) { return .zip }
         if b.starts(with: Array("xar!".utf8)) { return .pkg }
-        if b.starts(with: [0x1F, 0x8B]) || b.starts(with: [0xFD, 0x37, 0x7A]) { return .tar }
-        // bzip2 : aussi le début de vieux dmg UDBZ ; hdiutil tranche, ces dmg ont la fin « koly ».
-        if b.starts(with: Array("BZh".utf8)) {
-            if let n = try? h.seekToEnd(), n > 512 { try? h.seek(toOffset: n - 512); if h.readData(ofLength: 4) == Data("koly".utf8) { return .dmg } }
-            return .tar
-        }
+        if b.starts(with: [0x1F, 0x8B]) || b.starts(with: [0xFD, 0x37, 0x7A]) || b.starts(with: Array("BZh".utf8)) { return .tar }
         return .dmg
     }
 

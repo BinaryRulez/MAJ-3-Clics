@@ -1,5 +1,10 @@
 # Changelog, version Mac
 
+## [1.5.3]
+
+- Google Chrome, et les autres applis livrées dans le même format d'image disque, ne s'arrêtent plus sur « Archive illisible ».
+- Quand un téléchargement ne s'ouvre pas, le message dit que rien n'a été changé et quoi faire. La raison exacte est dans le journal.
+
 ## [1.5.2]
 
 - Les noms longs s'affichent en entier dans la liste, sur plusieurs lignes s'il le faut.

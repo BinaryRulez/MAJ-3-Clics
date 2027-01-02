@@ -19,7 +19,8 @@ permissions:
   pull-requests: read
 
 concurrency:
-  group: mac-${{ github.ref }}
+  # One group per merge: the check of a published version, waiting for its Mac, must not hold the next version.
+  group: mac-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -60,11 +61,15 @@ jobs:
       - uses: actions/checkout@v4
       - name: Unit tests and release build, side by side
         run: |
-          (swiftc -swift-version 5 Sources/Core/*.swift Tests/main.swift -o "$RUNNER_TEMP/tests" && "$RUNNER_TEMP/tests") > "$RUNNER_TEMP/tests.log" 2>&1 & tests=$!
+          # Chrome comes as a disk image that looks like an archive. Its download is only reported, never blocking.
+          (
+            curl -fsSL -m 90 -o "$RUNNER_TEMP/chrome.dmg" https://dl.google.com/chrome/mac/universal/stable/GGRO/googlechrome.dmg || true
+            swiftc -swift-version 5 Sources/Core/*.swift Tests/main.swift -o "$RUNNER_TEMP/tests" && "$RUNNER_TEMP/tests" "$RUNNER_TEMP/chrome.dmg" com.google.Chrome
+          ) > "$RUNNER_TEMP/tests.log" 2>&1 & tests=$!
           mkdir dist
           ARCHS="arm64 x86_64" ./compiler.sh
           wait $tests || { cat "$RUNNER_TEMP/tests.log"; exit 1; }
-          tail -1 "$RUNNER_TEMP/tests.log"
+          tail -2 "$RUNNER_TEMP/tests.log"
           lipo "build/MAJ 3 Clics.app/Contents/MacOS/MAJ 3 Clics" -verify_arch arm64 x86_64
           ditto -c -k --keepParent "build/MAJ 3 Clics.app" dist/MAJ-3-Clics-Mac.zip
           (cd dist && shasum -a 256 MAJ-3-Clics-Mac.zip | tee SHA256SUMS.txt)
