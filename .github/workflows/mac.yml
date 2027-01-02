@@ -1,6 +1,7 @@
 name: Mac
 
-# Pull request: a quick build and test. What passes is kept.
+# Pull request: a quick build and test, on both kinds of Mac at once. The first one that passes is kept: GitHub can take hours to lend an Apple silicon Mac,
+# so merge as soon as the artifact "release-mac" exists, without waiting for the other one.
 # Merge: when Resources/Info.plist holds a version that has no release yet, what the pull request has built and tested is published as it is (.github/plan.sh).
 # The real search, the window and the Intel Mac are tested beside it in mac-long-test.yml.
 
@@ -45,19 +46,24 @@ jobs:
   build:
     needs: plan
     if: contains(needs.plan.outputs.todo, 'release-mac')
-    runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-26-intel]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     defaults:
       run:
         working-directory: mac
     steps:
       - uses: actions/checkout@v4
-      - name: Unit tests
-        run: swiftc -swift-version 5 Sources/Core/*.swift Tests/main.swift -o "$RUNNER_TEMP/tests" && "$RUNNER_TEMP/tests"
-      - name: Build release
+      - name: Unit tests and release build, side by side
         run: |
+          (swiftc -swift-version 5 Sources/Core/*.swift Tests/main.swift -o "$RUNNER_TEMP/tests" && "$RUNNER_TEMP/tests") > "$RUNNER_TEMP/tests.log" 2>&1 & tests=$!
           mkdir dist
           ARCHS="arm64 x86_64" ./compiler.sh
+          wait $tests || { cat "$RUNNER_TEMP/tests.log"; exit 1; }
+          tail -1 "$RUNNER_TEMP/tests.log"
           lipo "build/MAJ 3 Clics.app/Contents/MacOS/MAJ 3 Clics" -verify_arch arm64 x86_64
           ditto -c -k --keepParent "build/MAJ 3 Clics.app" dist/MAJ-3-Clics-Mac.zip
           (cd dist && shasum -a 256 MAJ-3-Clics-Mac.zip | tee SHA256SUMS.txt)
@@ -73,11 +79,18 @@ jobs:
       - name: Install, update, reinstall
         timeout-minutes: 5
         run: Tests/installation.sh old/MAJ-3-Clics-Mac.zip dist/MAJ-3-Clics-Mac.zip
+      - name: Is the other Mac already done?
+        id: other
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "done=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" --jq '[.artifacts[].name] | index("mac-old") != null')" | tee -a "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
+        if: steps.other.outputs.done != 'true'
         with:
           name: mac-old
           path: mac/old/
       - uses: actions/upload-artifact@v4
+        if: steps.other.outputs.done != 'true'
         with:
           name: release-mac
           path: mac/dist/
