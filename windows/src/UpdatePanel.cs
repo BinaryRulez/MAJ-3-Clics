@@ -136,7 +136,7 @@ namespace Maj3Clics
             int y = 0, w = Inner;
             foreach (var section in parts.GroupBy(p => p.Section))
             {
-                _list.Controls.Add(new Label { Text = section.Key, Font = _small, ForeColor = Theme.Dim, Bounds = new Rectangle(0, y + Theme.S(4), w, Theme.S(22)) });
+                _list.Controls.Add(new Label { AutoEllipsis = true, Text = section.Key, Font = _small, ForeColor = Theme.Dim, Bounds = new Rectangle(0, y + Theme.S(4), w, Theme.S(22)) });
                 y += Theme.S(30);
                 foreach (var p in section)
                 {
@@ -151,6 +151,7 @@ namespace Maj3Clics
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
+            FullText.Begin(this);
             using (var pen = new Pen(Theme.Line)) e.Graphics.DrawLine(pen, 0, 0, 0, ClientSize.Height);
             Theme.Write(e.Graphics, _head, _headline, _ink, new Rectangle(Theme.S(Pad), Theme.S(8), Inner, Theme.S(34)), TextFormatFlags.HorizontalCenter);
             Theme.Write(e.Graphics, _detail, _text, Theme.Dim, new Rectangle(Theme.S(Pad), Theme.S(46), Inner, Theme.S(24)), TextFormatFlags.HorizontalCenter);
@@ -191,13 +192,13 @@ namespace Maj3Clics
             protected override void OnPaint(PaintEventArgs e)
             {
                 var g = e.Graphics;
+                FullText.Begin(this);
                 Theme.Smooth(g);
                 Theme.Fill(g, new RectangleF(0, 0, Width, Height), Theme.S(14), Theme.Card);
                 var ink = _part.Health == Health.Good ? Theme.Green : _part.Health == Health.Blocked ? Theme.Red : _part.Health == Health.Warning ? Theme.Amber : Theme.Dim;
                 Mark(g, new RectangleF(Theme.S(16), (Height - Theme.S(22)) / 2f, Theme.S(22), Theme.S(22)), ink);
                 int x = Theme.S(52), w = Width - x - Theme.S(_action == null ? 14 : 118);
-                Theme.Write(g, _part.Title, _owner._title, Theme.Text, new Rectangle(x, Theme.S(8), w, Theme.S(21)));
-                Theme.Write(g, _part.Detail, _owner._small, _part.Health == Health.Good ? Theme.Dim : ink, new Rectangle(x, Theme.S(30), w, Theme.S(19)));
+                Theme.WritePair(g, _part.Title, _owner._title, Theme.Text, _part.Detail, _owner._small, _part.Health == Health.Good ? Theme.Dim : ink, new Rectangle(x, 0, w, Height));
             }
 
             /// <summary>Une forme par état, pour ne pas compter sur la seule couleur.</summary>

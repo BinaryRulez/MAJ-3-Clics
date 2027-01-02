@@ -1,5 +1,10 @@
 # Changelog, version Windows
 
+## [3.11.0]
+
+- Les noms et les messages trop longs passent sur deux lignes, au lieu de finir par des points de suspension.
+- Ce qui ne tient toujours pas se lit en entier en laissant la souris dessus, dans toute la fenêtre, même sur une ligne ou un bouton grisé.
+
 ## [3.10.0]
 
 - Pendant les mises à jour, les interrupteurs restent visibles mais montrent un cadenas, et chaque ligne dit si elle sera mise à jour, l'est en ce moment ou ne le sera pas. Tout se déverrouille à la fin.

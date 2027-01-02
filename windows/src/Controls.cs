@@ -42,8 +42,34 @@ namespace Maj3Clics
             g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
         }
 
-        public static void Write(Graphics g, string text, Font f, Color c, Rectangle r, TextFormatFlags extra = TextFormatFlags.Left) =>
+        static bool Fits(Graphics g, string text, Font f, int width) =>
+            TextRenderer.MeasureText(g, text, f, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine).Width <= width;
+
+        /// <summary>Une ligne. Un texte trop long finit par des points de suspension et se lit en entier au survol.</summary>
+        public static void Write(Graphics g, string text, Font f, Color c, Rectangle r, TextFormatFlags extra = TextFormatFlags.Left)
+        {
+            if (!Fits(g, text, f, r.Width)) FullText.Note(text, r);
             TextRenderer.DrawText(g, text, f, r, c, TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter | extra);
+        }
+
+        /// <summary>Un titre et son détail dans une ligne de liste. Le plus utile des deux prend une deuxième ligne quand il ne tient pas.</summary>
+        public static void WritePair(Graphics g, string title, Font titleFont, Color titleInk, string sub, Font subFont, Color subInk, Rectangle r)
+        {
+            FullText.Zone(r);
+            bool longSub = !Fits(g, sub, subFont, r.Width), longTitle = !longSub && !Fits(g, title, titleFont, r.Width);
+            int a = titleFont.Height * (longTitle ? 2 : 1), b = subFont.Height * (longSub ? 2 : 1), gap = longSub || longTitle ? 0 : S(2), y = r.Y + (r.Height - a - b - gap) / 2;
+            Rectangle first = new Rectangle(r.X, y, r.Width, a), second = new Rectangle(r.X, y + a + gap, r.Width, b);
+            if (longTitle) WriteTwo(g, title, titleFont, titleInk, first); else Write(g, title, titleFont, titleInk, first);
+            if (longSub) WriteTwo(g, sub, subFont, subInk, second); else Write(g, sub, subFont, subInk, second);
+        }
+
+        static void WriteTwo(Graphics g, string text, Font f, Color c, Rectangle r)
+        {
+            const TextFormatFlags flags = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.WordBreak;
+            var need = TextRenderer.MeasureText(g, text, f, new Size(r.Width, int.MaxValue), flags);
+            if (need.Height > r.Height + 2 || need.Width > r.Width) FullText.Note(text, r);
+            TextRenderer.DrawText(g, text, f, r, c, flags | TextFormatFlags.EndEllipsis | TextFormatFlags.TextBoxControl);
+        }
 
         public static void Check(Graphics g, RectangleF r, Color c, float width)
         {
@@ -73,6 +99,7 @@ namespace Maj3Clics
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
+            FullText.Begin(this);
             Theme.Smooth(g);
             g.Clear(BackColor);
             var r = new RectangleF(1, 1, Width - 2, Height - 2);
@@ -248,6 +275,7 @@ namespace Maj3Clics
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
+            FullText.Begin(this);
             Theme.Smooth(g);
             if (_rows.Count == 0)
             {
@@ -287,13 +315,12 @@ namespace Maj3Clics
             Theme.Write(g, glyph, _title, tint, badge, TextFormatFlags.HorizontalCenter);
 
             int right = Theme.S(60), x = badge.Right + Theme.S(12), w = r.Right - right - x;
-            Theme.Write(g, it.Title, _title, it.Removing || skipped ? Theme.Dim : Theme.Text, new Rectangle(x, r.Y + Theme.S(12), w, Theme.S(21)));
             string plan = !waits ? null : !skipped ? "Sera mis à jour" : it.Selected ? "Arrêt demandé, ne sera pas mis à jour" : "Ne sera pas mis à jour";
             string sub = it.Message.Length > 0 ? it.Message
                 : string.Join("  ·  ", new[] { plan, it.Current.Length > 0 && it.Available.Length > 0 ? it.Current + " → " + it.Available : it.Available, it.Note }.Where(t => !string.IsNullOrEmpty(t)));
             var ink = it.State == State.Failed || it.Problem ? Theme.Red : it.State == State.NeedsReboot || it.State == State.Skipped ? Theme.Amber
                 : it.State == State.Done ? Theme.Green : it.State == State.Running && !it.Removing ? Theme.Blue : Theme.Dim;
-            Theme.Write(g, sub, _sub, ink, new Rectangle(x, r.Y + Theme.S(34), w, Theme.S(19)));
+            Theme.WritePair(g, it.Title, _title, it.Removing || skipped ? Theme.Dim : Theme.Text, sub, _sub, ink, new Rectangle(x, r.Y, w, r.Height));
 
             var spot = new RectangleF(r.Right - Theme.S(48), r.Y + r.Height / 2f - Theme.S(11), Theme.S(22), Theme.S(22));
             if (it.State == State.Waiting || updating)
